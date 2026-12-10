@@ -1,7 +1,7 @@
 /* Astrea offline cache.
    The page itself: network first, so updates arrive as soon as there is signal; the cached copy when there is none.
    React, fonts and icons: cache first (they never change at a given URL). Bump VERSION to drop old caches. */
-const VERSION = "astrea-v2";
+const VERSION = "astrea-v3";
 const SHELL = [
   "./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png",
   "https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js",
@@ -25,7 +25,8 @@ self.addEventListener("fetch", e => {
   const url = new URL(req.url);
   const page = req.mode === "navigate" || (url.origin === location.origin && url.pathname.endsWith(".html"));
   if (page){
-    e.respondWith(fetch(req).then(res => { const copy = res.clone(); caches.open(VERSION).then(c => c.put("./index.html", copy)); return res; })
+    /* no-cache: always ask GitHub whether the page changed, never take a copy sitting in the browser's own cache. */
+    e.respondWith(fetch(new Request(req.url, {cache: "no-cache", credentials: "same-origin"})).then(res => { const copy = res.clone(); caches.open(VERSION).then(c => c.put("./index.html", copy)); return res; })
       .catch(() => caches.match("./index.html").then(r => r || caches.match("./"))));
     return;
   }
