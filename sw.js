@@ -1,7 +1,7 @@
 /* Astrea offline cache.
    The page itself: network first, so updates arrive as soon as there is signal; the cached copy when there is none.
    React, fonts and icons: cache first (they never change at a given URL). Bump VERSION to drop old caches. */
-const VERSION = "astrea-v3";
+const VERSION = "astrea-v4";
 const SHELL = [
   "./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png",
   "https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js",

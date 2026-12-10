@@ -191,7 +191,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 <script>
 {
 const h = React.createElement, {useState, useEffect, useRef} = React;
-const APP_VERSION = "1.3";   // shown in onboarding and the settings menu; bump with every release
+const APP_VERSION = "1.4";   // shown in onboarding and the settings menu; bump with every release
 
 /* =====================================================================
    DATA LAYER. The UI only calls Data.*; swap IDB for a Supabase backend
@@ -205,55 +205,97 @@ const SCHEMA = {
   tests:    ["date", "type"],                 // {id, date, sessionId, type, label, time, distance, weight, passed}
   meta:     []                                // {id:"ui", banner}
 };
+/* Backend 1: IndexedDB (big, fast, preferred). */
 const IDB = (() => {
   const NAME = "astrea", VERSION = 1;
-  let dbP = null, mem = null;
-  const memInit = () => { mem = {}; Object.keys(SCHEMA).forEach(s => mem[s] = new Map()); return null; };
+  let dbP = null;
   const openOnce = () => new Promise((res, rej) => {
     let r; try { r = indexedDB.open(NAME, VERSION); } catch(e){ return rej(e); }
     const hang = setTimeout(() => rej(new Error("open timed out")), 4000);   // Safari's first open can hang without answering
     r.onupgradeneeded = () => { const db = r.result;
       Object.entries(SCHEMA).forEach(([s, idx]) => { if (!db.objectStoreNames.contains(s)){ const os = db.createObjectStore(s, {keyPath: "id"}); idx.forEach(i => os.createIndex(i, i)); } }); };
     r.onsuccess = () => { clearTimeout(hang); const db = r.result;
-      db.onclose = () => { if (!mem) dbP = null; };                         // Safari closed it (app switched away): reopen on next use
-      db.onversionchange = () => { db.close(); if (!mem) dbP = null; };
+      db.onclose = () => { dbP = null; };                                   // Safari closed it (app switched away): reopen on next use
+      db.onversionchange = () => { db.close(); dbP = null; };
       res(db); };
-    r.onerror = () => { clearTimeout(hang); rej(r.error); }; r.onblocked = () => { clearTimeout(hang); rej(new Error("blocked")); };
+    r.onerror = () => { clearTimeout(hang); rej(r.error || new Error("open failed")); };
+    r.onblocked = () => { clearTimeout(hang); rej(new Error("blocked")); };
   });
-  /* Two tries; if storage still won't open, this visit runs from memory (the page says so). */
-  const open = () => dbP || (dbP = openOnce().catch(() => openOnce()).catch(memInit));
-  const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const open = () => dbP || (dbP = openOnce().catch(() => openOnce()).catch(e => { dbP = null; throw e; }));
+  const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error || new Error("request failed")); });
   const run = async (stores, mode, fn) => {
-    const db = await open(); if (!db) return fn(null);
+    const db = await open();
     const t = db.transaction(stores, mode);
-    const done = new Promise((res, rej) => { t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
+    const done = new Promise((res, rej) => { t.oncomplete = res; t.onerror = () => rej(t.error || new Error("transaction failed")); t.onabort = () => rej(t.error || new Error("transaction aborted")); });
+    done.catch(() => {});                                                   // the caller hears about it once, below
     const out = await fn(t); await done; return out;
   };
-  /* A lost connection ("Connection to Indexed Database server lost", InvalidStateError) gets one fresh reopen. */
-  const tx = (stores, mode, fn) => run(stores, mode, fn).catch(e => { if (mem) throw e; dbP = null; return run(stores, mode, fn); });
+  /* A lost connection gets one fresh reopen. */
+  const tx = (stores, mode, fn) => run(stores, mode, fn).catch(() => { dbP = null; return run(stores, mode, fn); });
   return {
-    backend: async () => (await open()) ? "indexeddb" : "memory",
-    get: (s, id) => tx(s, "readonly", t => t ? req(t.objectStore(s).get(id)) : mem[s].get(id)),
-    all: s => tx(s, "readonly", t => t ? req(t.objectStore(s).getAll()) : [...mem[s].values()]),
-    where: (s, index, value) => tx(s, "readonly", t => t ? req(t.objectStore(s).index(index).getAll(value)) : [...mem[s].values()].filter(r => r[index] === value)),
-    distinct: (s, index) => tx(s, "readonly", t => {
-      if (!t) return [...new Set([...mem[s].values()].map(r => r[index]))];
-      return new Promise((res, rej) => { const out = []; const c = t.objectStore(s).index(index).openKeyCursor(null, "nextunique");
-        c.onsuccess = () => { const cur = c.result; if (cur){ out.push(cur.key); cur.continue(); } else res(out); }; c.onerror = () => rej(c.error); });
-    }),
-    put: (s, recs) => { const list = [].concat(recs); return tx(s, "readwrite", t => { if (!t){ list.forEach(r => mem[s].set(r.id, r)); return list; } const os = t.objectStore(s); list.forEach(r => os.put(r)); return list; }); },
-    remove: (s, id) => tx(s, "readwrite", t => t ? req(t.objectStore(s).delete(id)) : mem[s].delete(id)),
-    clear: () => tx(Object.keys(SCHEMA), "readwrite", t => { if (!t) return memInit(); Object.keys(SCHEMA).forEach(s => t.objectStore(s).clear()); })
+    get: (s, id) => tx(s, "readonly", t => req(t.objectStore(s).get(id))),
+    all: s => tx(s, "readonly", t => req(t.objectStore(s).getAll())),
+    where: (s, index, value) => tx(s, "readonly", t => req(t.objectStore(s).index(index).getAll(value))),
+    distinct: (s, index) => tx(s, "readonly", t => req(t.objectStore(s).getAll()).then(rs => [...new Set(rs.map(r => r[index]).filter(v => v != null))])),
+    put: (s, recs) => { const list = [].concat(recs); return tx(s, "readwrite", t => { const os = t.objectStore(s); list.forEach(r => os.put(r)); return list; }); },
+    remove: (s, id) => tx(s, "readwrite", t => req(t.objectStore(s).delete(id))),
+    clear: () => tx(Object.keys(SCHEMA), "readwrite", t => { Object.keys(SCHEMA).forEach(s => t.objectStore(s).clear()); })
   };
 })();
+/* Backend 2: localStorage, one JSON map per store. Smaller (~5 MB, years of logging) but works where IndexedDB is broken. */
+const LS = (() => {
+  const key = s => "astrea.db." + s;
+  const load = s => { const t = localStorage.getItem(key(s)); return t ? JSON.parse(t) : {}; };
+  const save = (s, o) => localStorage.setItem(key(s), JSON.stringify(o));
+  const vals = s => Object.values(load(s));
+  return {
+    get: async (s, id) => load(s)[id],
+    all: async s => vals(s),
+    where: async (s, index, value) => vals(s).filter(r => r[index] === value),
+    distinct: async (s, index) => [...new Set(vals(s).map(r => r[index]).filter(v => v != null))],
+    put: async (s, recs) => { const list = [].concat(recs), o = load(s); list.forEach(r => o[r.id] = r); save(s, o); return list; },
+    remove: async (s, id) => { const o = load(s); delete o[id]; save(s, o); },
+    clear: async () => Object.keys(SCHEMA).forEach(s => localStorage.removeItem(key(s)))
+  };
+})();
+/* Backend 3: memory only, for this visit (the page says so). */
+const MEM = (() => {
+  let m; const init = () => { m = {}; Object.keys(SCHEMA).forEach(s => m[s] = new Map()); }; init();
+  return {
+    get: async (s, id) => m[s].get(id), all: async s => [...m[s].values()],
+    where: async (s, i, v) => [...m[s].values()].filter(r => r[i] === v),
+    distinct: async (s, i) => [...new Set([...m[s].values()].map(r => r[i]).filter(v => v != null))],
+    put: async (s, recs) => { const l = [].concat(recs); l.forEach(r => m[s].set(r.id, r)); return l; },
+    remove: async (s, id) => { m[s].delete(id); }, clear: async () => init()
+  };
+})();
+/* Pick the first backend that can really write and read back. The choice is remembered, so data never splits between two. */
+const STORE_PICK = "astrea.backend";
+let storeErr = "";
+const describe = e => e ? [e.name, e.message].filter(Boolean).join(": ") || String(e) : "unknown";
+const selfTest = async b => { const probe = {id: "_probe", t: Date.now()}; await b.put("meta", probe); const got = await b.get("meta", "_probe"); if (!got || got.t !== probe.t) throw new Error("read-back mismatch"); };
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timed out")), ms))]);
+const backendP = (async () => {
+  let saved = null; try { saved = localStorage.getItem(STORE_PICK); } catch(e){}
+  /* Once data lives in one place, stay there: a passing hiccup must not start a second, empty copy. */
+  const order = saved === "localstorage" ? [["localstorage", LS]] : saved === "indexeddb" ? [["indexeddb", IDB], ["indexeddb", IDB]] : [["indexeddb", IDB], ["localstorage", LS]];
+  for (const [name, b] of order){
+    try { await withTimeout(selfTest(b), 6000); try { localStorage.setItem(STORE_PICK, name); } catch(e){} return {name, b}; }
+    catch(e){ storeErr += `${name}: ${describe(e)}. `; }
+  }
+  return {name: "memory", b: MEM};
+})();
+const via = m => async (...args) => (await backendP).b[m](...args);
+const IDBish = {get: via("get"), all: via("all"), where: via("where"), distinct: via("distinct"), put: via("put"), remove: via("remove"), clear: via("clear"),
+  backend: async () => (await backendP).name};
 const Data = {
-  ...IDB,
+  ...IDBish,
   /** Whole database as one JSON-able object. */
-  async exportAll(){ const out = {app: "astrea", version: 1, exportedAt: new Date().toISOString()}; for (const s of Object.keys(SCHEMA)) out[s] = await IDB.all(s); return out; },
+  async exportAll(){ const out = {app: "astrea", version: 1, exportedAt: new Date().toISOString()}; for (const s of Object.keys(SCHEMA)) out[s] = await IDBish.all(s); return out; },
   /** Check a backup before importing; returns an error string or null. */
   check(obj){ if (!obj || obj.app !== "astrea") return "That file isn't an Astrea backup."; for (const s of Object.keys(SCHEMA)) if (obj[s] && !Array.isArray(obj[s])) return `The backup's ${s} list is damaged.`; return null; },
   /** Replace everything with a backup. */
-  async importAll(obj){ await IDB.clear(); for (const s of Object.keys(SCHEMA)) if (obj[s] && obj[s].length) await IDB.put(s, obj[s].filter(r => r && r.id != null)); }
+  async importAll(obj){ await IDBish.clear(); for (const s of Object.keys(SCHEMA)) if (obj[s] && obj[s].length) await IDBish.put(s, obj[s].filter(r => r && r.id != null)); }
 };
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
@@ -562,7 +604,7 @@ function Onboarding({initial, onDone: save, onCancel}){
   const onDone = async (prof, banner) => {
     if (busy) return; setBusy(true); setSaveErr("");
     try { await save(prof, banner); }
-    catch(e){ setBusy(false); setSaveErr(`Couldn't save your plan (${(e && (e.message || e.name)) || "storage error"}). Close the app fully, reopen it and try again.`); }
+    catch(e){ setBusy(false); setSaveErr(`Couldn't save your plan (${describe(e)}). Close the app fully, reopen it and try again.`); }
   };
   const [step, setStep] = useState(0), [err, setErr] = useState("");
   const set = k => v => setP(x => ({...x, [k]: v}));
@@ -632,7 +674,7 @@ function Onboarding({initial, onDone: save, onCancel}){
 }
 
 /* ===== main app ===== */
-function Menu({injury, onInjury, onExport, onImportFile, onEdit, onReset}){
+function Menu({backend, injury, onInjury, onExport, onImportFile, onEdit, onReset}){
   const [open, setOpen] = useState(false), [confirm, setConfirm] = useState(false), ref = useRef(null), file = useRef(null);
   useEffect(() => {
     if (!open) return;
@@ -656,7 +698,7 @@ function Menu({injury, onInjury, onExport, onImportFile, onEdit, onReset}){
       h("hr"),
       h("button", {role: "menuitem", onClick: () => { shut(); onEdit(); }}, "Edit goal and baseline"),
       h("button", {role: "menuitem", className: "danger", onClick: () => confirm ? (shut(), onReset()) : setConfirm(true)}, confirm ? "Tap again to erase everything" : "Start fresh"),
-      h("p", {className: "ver", style: {margin: "4px 12px 6px", textAlign: "left"}}, `Version ${APP_VERSION}`)));
+      h("p", {className: "ver", style: {margin: "4px 12px 6px", textAlign: "left"}}, `Version ${APP_VERSION} · ${backend === "indexeddb" ? "main storage" : backend === "localstorage" ? "backup storage" : "no storage"}`)));
 }
 
 function Workout({sess, P, injury, onComplete, onHistory}){
@@ -870,7 +912,7 @@ function App(){
   return h("div", {className: "app"},
     h("header", {className: "top"}, h("div", {className: "brand"}, "Astrea", h("b", null, ".")),
       h("div", {className: "topr"}, injury && h("span", {className: "pill"}, "Injury mode"),
-        h(Menu, {injury, onInjury: setInjury, onExport: doExport, onImportFile: importFile, onEdit: () => setEditing(true),
+        h(Menu, {backend: st.backend, injury, onInjury: setInjury, onExport: doExport, onImportFile: importFile, onEdit: () => setEditing(true),
           onReset: async () => { await Data.clear(); setHist(null); reload(null); }}))),
     pending && h("div", {className: "banner bad", role: "alertdialog", "aria-label": "Confirm import"},
       h("p", null, `Replace all your data with the backup from ${pending.exportedAt ? nice(new Date(pending.exportedAt)) : "this file"}? This can't be undone.`),
@@ -880,7 +922,7 @@ function App(){
     h(Workout, {sess, P, injury, onComplete: complete, onHistory: setHist}),
     h(Progress, {a, list, done, sess}),
     h(Log, {sessions: st.sessions, exercises: st.exercises, onHistory: setHist}),
-    h("p", {className: "note"}, `Saved on this device${st.backend === "memory" ? " for this visit only (this browser blocks storage), so export a backup" : ""}. Export a backup from the settings menu now and then. Check with a physician before starting hard training.`),
+    h("p", {className: "note"}, `Saved on this device${st.backend === "memory" ? ` for this visit only: storage failed (${storeErr.trim()}), so export a backup` : ""}. Export a backup from the settings menu now and then. Check with a physician before starting hard training.`),
     hist && h(History, {ex: hist, onClose: () => setHist(null)}));
 }
 
@@ -899,7 +941,7 @@ class Guard extends React.Component {
 ReactDOM.createRoot(document.getElementById("root")).render(h(Guard, null, h(App)));
 
 window.addEventListener("unhandledrejection", e => { const m = document.getElementById("toast") || Object.assign(document.body.appendChild(document.createElement("div")), {id: "toast", role: "alert"});
-  m.textContent = "Couldn't save that: " + ((e.reason && (e.reason.message || e.reason.name)) || "storage error") + ". Close and reopen the app, then try again."; m.hidden = false; setTimeout(() => m.hidden = true, 8000); });
+  m.textContent = "Something failed: " + describe(e.reason) + ". Close and reopen the app; if it keeps happening, send a screenshot."; m.hidden = false; setTimeout(() => m.hidden = true, 8000); });
 
 /* Offline cache: only on its own site (not inside an embedding frame). */
 if ("serviceWorker" in navigator && window.top === window && (location.protocol === "https:" || location.hostname === "localhost"))
