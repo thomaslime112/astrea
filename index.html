@@ -5,6 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Astrea</title>
 <meta name="claude:search" content="Astrea is an SFAS training planner. A step-by-step onboarding asks for a target date and baseline runs, rucks, lifts, push-ups and pull-ups, then checks whether the timeline is realistic. Each day it prescribes a full session from the plan with set checkboxes; completed sets are logged, each exercise has a history chart, an injury mode swaps impact work for bike or row, and data can be exported and imported as JSON.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Astrea">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;500;600&display=swap">
 <style>
@@ -849,6 +858,10 @@ function App(){
 }
 
 ReactDOM.createRoot(document.getElementById("root")).render(h(App));
+
+/* Offline cache: only on its own site (not inside an embedding frame). */
+if ("serviceWorker" in navigator && window.top === window && (location.protocol === "https:" || location.hostname === "localhost"))
+  navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 </script>
 </body>
