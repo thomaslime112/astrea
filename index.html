@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Astrea</title>
+<meta name="claude:search" content="Astrea is an SFAS training planner. A step-by-step onboarding asks for a target date and baseline runs, rucks, lifts, push-ups and pull-ups, then checks whether the timeline is realistic. Each day it prescribes a full session from the plan with set checkboxes; completed sets are logged, each exercise has a history chart, an injury mode swaps impact work for bike or row, and data can be exported and imported as JSON.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;500;600&display=swap">
+<style>
+/* VOICE everyday: a coach's training card, plain words, exact numbers
+   IDEA a unit training card: one question per screen at first, then today's work, the road to selection, the logbook
+   PICTURE today's session card with stamped sets; the start-to-SFAS bar; a per-exercise line of top weight over time
+   COLOUR white ground, ink #15171a, lane blue #1f5fa8 leads; amber only for injury mode; night #121417
+   TYPE Barlow Condensed 800 for numerals and titles + Barlow for text
+   LAYOUT onboarding: full screen, question top, big input, Next pinned low; app: one 720px column of cards; history opens as a sheet */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121417);--ink:light-dark(#15171a,#eef0f2);--soft:light-dark(#5b6068,#a3a9b1);--line:light-dark(#e3e5e8,#2a2e34);--panel:light-dark(#f6f7f9,#1a1d22);--acc:light-dark(#1f5fa8,#7fb2ea);--accbg:light-dark(#e8f0fa,#17263a);--g:light-dark(#237a45,#5cc985);--a:light-dark(#a86a00,#f0b440);--r:light-dark(#c0392b,#ff7a6b)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+#root{min-height:100%}
+h1,h2,h3,h4{font-family:"Barlow Condensed",sans-serif;letter-spacing:-.01em;margin:0}
+button{font:inherit;color:inherit}
+input,select{width:100%;font:16px Barlow,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;min-height:48px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.primary{font:800 21px/1 "Barlow Condensed",sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:999px;padding:16px 28px;min-height:56px;cursor:pointer}
+.primary:disabled{opacity:.35;cursor:default}
+.primary.go{background:var(--acc)}
+.secondary{font:600 17px Barlow,sans-serif;background:none;border:2px solid var(--line);border-radius:999px;padding:12px 22px;min-height:56px;cursor:pointer}
+.secondary:hover{border-color:var(--ink)}
+/* onboarding */
+.ob{min-height:100svh;max-width:560px;margin:0 auto;display:flex;flex-direction:column;padding:16px max(5vw,20px) 24px}
+.obtop{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px}
+.back{background:none;border:0;cursor:pointer;color:var(--soft);font-weight:600;min-height:44px;min-width:64px;text-align:left;padding:0}
+.back:hover{color:var(--ink)}
+.dots{display:flex;gap:8px}
+.dots i{width:9px;height:9px;border-radius:50%;background:var(--line)}
+.dots i.on{background:var(--acc)}
+.dots i.cur{width:26px;border-radius:5px}
+.obbody{flex:1;padding-top:clamp(24px,8vh,72px)}
+.obbody h1{font-size:clamp(34px,8vw,46px);line-height:1.05;text-wrap:balance;margin-bottom:10px}
+.obbody .lead{color:var(--soft);margin:0 0 28px;font-size:17px;max-width:42ch}
+.choice{display:block;width:100%;text-align:left;border:2px solid var(--line);background:var(--bg);border-radius:16px;padding:20px;cursor:pointer}
+.choice b{display:block;font:800 30px/1 "Barlow Condensed",sans-serif}
+.choice span{display:block;color:var(--soft);margin-top:6px}
+.choice[aria-pressed=true]{border-color:var(--acc);background:var(--accbg)}
+.choice[aria-pressed=true] b::after{content:" ✓";color:var(--acc)}
+.more{color:var(--soft);font-size:14px;margin-top:12px}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.fields.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.fl label{display:block;font-weight:600;margin-bottom:6px}
+.big input{font:800 34px/1 "Barlow Condensed",sans-serif;min-height:68px;padding:10px 14px;font-variant-numeric:tabular-nums}
+.unit{position:relative}
+.unit span{position:absolute;right:14px;top:50%;transform:translateY(-50%);color:var(--soft);pointer-events:none;font-weight:600}
+.unit input{padding-right:96px;-moz-appearance:textfield;appearance:textfield}
+.unit input::-webkit-inner-spin-button,.unit input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.err{color:var(--r);font-size:15px;margin:12px 0 0;min-height:1.4em}
+.obnext{padding-top:20px}
+.obnext .primary{width:100%}
+.gap{border-left:5px solid var(--r);padding:4px 0 4px 16px;margin-bottom:22px}
+.gap p{margin:0 0 8px}
+.gap ul{margin:6px 0 0;padding-left:20px}
+.gap li{margin-bottom:6px}
+.stack{display:grid;gap:12px}
+/* app */
+.app{max-width:720px;margin:0 auto;padding:12px max(4vw,16px) 56px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;position:relative}
+.brand{font:800 24px/1 "Barlow Condensed",sans-serif}
+.brand b{color:var(--acc)}
+.topr{display:flex;align-items:center;gap:8px}
+.pill{font:600 13px Barlow,sans-serif;padding:4px 10px;border-radius:999px;background:color-mix(in srgb,var(--a) 16%,var(--bg));color:var(--a);white-space:nowrap}
+.gear{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--bg);display:grid;place-items:center;cursor:pointer;color:var(--soft)}
+.gear:hover,.gear[aria-expanded=true]{color:var(--ink);border-color:var(--ink)}
+.menu{position:absolute;right:0;top:52px;z-index:5;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:6px;width:min(280px,calc(100vw - 32px));box-shadow:0 8px 24px rgb(0 0 0 / .12)}
+.menu button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:8px;padding:12px;min-height:44px;cursor:pointer;font-weight:600}
+.menu button:hover{background:var(--panel)}
+.menu hr{border:0;border-top:1px solid var(--line);margin:4px 6px}
+.menu .danger{color:var(--r)}
+.sw{width:38px;height:22px;border-radius:11px;background:var(--line);position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--bg);transition:left .15s}
+.sw.on{background:var(--a)}
+.sw.on::after{left:19px}
+.banner{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-radius:12px;padding:10px 8px 10px 16px;margin-bottom:14px;background:color-mix(in srgb,var(--g) 12%,var(--bg));border:1px solid color-mix(in srgb,var(--g) 35%,var(--bg))}
+.banner.warn{background:color-mix(in srgb,var(--a) 12%,var(--bg));border-color:color-mix(in srgb,var(--a) 40%,var(--bg))}
+.banner.bad{background:color-mix(in srgb,var(--r) 10%,var(--bg));border-color:color-mix(in srgb,var(--r) 40%,var(--bg))}
+.banner p{margin:0;font-size:15px;flex:1 1 14em}
+.banner .acts{display:flex;gap:8px;align-items:center}
+.banner .acts button.mini{font:600 15px Barlow,sans-serif;border-radius:999px;padding:8px 14px;min-height:40px;cursor:pointer;border:1px solid var(--line);background:var(--bg)}
+.banner .acts button.mini.do{background:var(--r);border-color:var(--r);color:#fff}
+.x{background:none;border:0;cursor:pointer;width:44px;height:44px;flex:none;color:var(--soft);font-size:22px}
+.card{border:1px solid var(--line);border-radius:14px;padding:clamp(16px,3vw,22px);margin-bottom:14px;background:var(--bg)}
+.card>h2{font-size:26px;line-height:1.05;margin-bottom:12px}
+.injury{margin:0 0 12px;font-size:15px;font-weight:600;color:var(--a);background:color-mix(in srgb,var(--a) 12%,var(--bg));border-radius:8px;padding:10px 12px}
+.gen{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 0 2px;text-align:center}
+.hint{color:var(--soft);font-size:15px;margin:0}
+.wo{animation:rise .35s ease-out}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+.wohead{padding-bottom:12px;border-bottom:2px solid var(--ink)}
+.wohead h3{font-size:30px;line-height:1.05;text-wrap:balance}
+.wohead p{margin:4px 0 0;color:var(--soft);font-size:15px}
+.why{margin:10px 0 0;font-size:15px;background:var(--panel);border-radius:8px;padding:10px 12px}
+.sec{padding:12px 0;border-bottom:1px solid var(--line)}
+.sec h4{font-size:20px;line-height:1.1;margin-bottom:2px}
+.item{padding:8px 0}
+.item .n{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.item .n .nm{font-weight:600;color:var(--ink)}
+.item .n button.nm{background:none;border:0;padding:0;text-align:left;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px;text-decoration-thickness:2px}
+.item .n button.nm:hover{text-decoration-color:var(--acc)}
+.item .n .mt{font-weight:500;color:var(--soft);white-space:nowrap;font-size:15px;font-variant-numeric:tabular-nums}
+.item .d{color:var(--soft);font-size:14px;line-height:1.4;margin-top:2px;max-width:60ch}
+.sets{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.set{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:8px;padding:0 10px;min-height:44px;cursor:pointer;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap;user-select:none}
+.set input{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--acc)}
+.set.ok{background:var(--accbg);border-color:var(--acc)}
+.rxs{margin-top:6px}
+.rx{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding:6px 0;border-top:1px dashed var(--line)}
+.rx:first-child{border-top:0}
+.rx b{font:600 18px/1.2 Barlow,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.boxes{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+.box{width:40px;height:40px;border:1.5px solid var(--line);border-radius:8px;display:grid;place-items:center;cursor:pointer}
+.box input{width:20px;height:20px;min-height:0;margin:0;padding:0;accent-color:var(--acc);cursor:pointer}
+.box.ok{background:var(--accbg);border-color:var(--acc)}
+.result{margin-top:12px}
+.result label{display:block;font-weight:600;margin-bottom:6px}
+.result input{max-width:220px;font-variant-numeric:tabular-nums}
+.foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-top:14px}
+.foot p{margin:0;color:var(--soft);font-size:14px}
+.now{display:flex;justify-content:space-between;align-items:flex-end;gap:8px 16px;flex-wrap:wrap}
+.now h3{font-size:clamp(34px,7vw,44px);line-height:1;font-variant-numeric:tabular-nums}
+.now .to{font:800 22px/1.1 "Barlow Condensed",sans-serif;color:var(--acc);white-space:nowrap}
+.phase{margin:10px 0 14px;font-size:16px}
+.phase b{font-weight:600}
+.bar{position:relative;height:16px;border-radius:8px;background:var(--panel);border:1px solid var(--line)}
+.bar i{position:absolute;inset:0 auto 0 0;border-radius:8px;background:var(--acc);transition:width .8s cubic-bezier(.2,.8,.2,1)}
+.bar em{position:absolute;top:-5px;bottom:-5px;width:3px;margin-left:-1px;background:var(--ink);border-radius:2px}
+.ends{display:flex;justify-content:space-between;gap:12px;margin-top:6px;font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}
+.bench{margin:14px 0 0;font-size:15px;padding:10px 12px;border-radius:8px;background:var(--panel)}
+.bench b{font-weight:600}
+.cal{margin:8px 0 0;font-size:14px;color:var(--soft)}
+.log ol{list-style:none;margin:0;padding:0}
+.log li{display:grid;grid-template-columns:4.5em minmax(0,1fr);gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:15px;align-items:baseline}
+.log li:first-child{border-top:0}
+.log time{color:var(--soft);white-space:nowrap;font-variant-numeric:tabular-nums}
+.log h3{font-size:20px;margin:18px 0 8px}
+.exs{display:flex;flex-wrap:wrap;gap:6px}
+.exs button{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:8px 14px;min-height:44px;cursor:pointer;font-weight:600;font-size:15px}
+.exs button:hover{border-color:var(--acc);color:var(--acc)}
+.empty{color:var(--soft);margin:0}
+.note{color:var(--soft);font-size:13px;margin-top:20px;line-height:1.5}
+/* history sheet */
+.scrim{position:fixed;inset:0;z-index:20;background:rgb(0 0 0 / .35);display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--bg);width:100%;max-width:720px;max-height:88svh;overflow:auto;border-radius:18px 18px 0 0;padding:16px max(4vw,16px) 28px;animation:up .25s ease-out}
+@keyframes up{from{transform:translateY(24px);opacity:0}}
+.sheet header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:4px}
+.sheet h2{font-size:30px;line-height:1.05}
+.sheet .sub{color:var(--soft);margin:0 0 12px;font-size:15px}
+.kpi{display:flex;gap:20px;flex-wrap:wrap;margin-bottom:8px}
+.kpi div b{display:block;font:800 30px/1.05 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}
+.kpi div span{font-size:13px;color:var(--soft)}
+.fig{position:relative;height:200px;margin:4px 0 12px}
+.fig svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.fig svg text{font:13px Barlow,sans-serif;fill:var(--soft);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.hist{list-style:none;margin:0;padding:0}
+.hist li{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:15px}
+.hist time{color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}
+.hist span{font-variant-numeric:tabular-nums}
+@media(max-width:600px){.foot .primary{width:100%}.wohead h3{font-size:27px}.fields.three{grid-template-columns:minmax(0,1fr)}.sheet{max-height:94svh}}
+@media(prefers-reduced-motion:reduce){.bar i,.wo,.sheet{transition:none;animation:none}}
+</style>
+</head>
+<body>
+<div id="root"><p style="padding:40px 20px;color:#888">Loading Astrea…</p></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script>
+{
+const h = React.createElement, {useState, useEffect, useRef} = React;
+
+/* =====================================================================
+   DATA LAYER. The UI only calls Data.*; swap IDB for a Supabase backend
+   with the same methods (get, all, where, distinct, put, remove, clear).
+   Record types (stores): profile, sessions, sets, tests, meta.
+   ===================================================================== */
+const SCHEMA = {
+  profile:  [],                               // {id:"me", goal, target, runMin, runSec, ruckMi, ruckLb, squat, bench, dead, pushups, pullups, start, keep, injury}
+  sessions: ["date"],                         // {id, date, planIndex, title, kind, week, day, counts, injury, completedAt}
+  sets:     ["exercise", "sessionId", "date"],// {id, date, sessionId, exercise, setNumber, reps, weight, distance, time, done}
+  tests:    ["date", "type"],                 // {id, date, sessionId, type, label, time, distance, weight, passed}
+  meta:     []                                // {id:"ui", banner}
+};
+const IDB = (() => {
+  const NAME = "astrea", VERSION = 1;
+  let dbP = null, mem = null;
+  const memInit = () => { mem = {}; Object.keys(SCHEMA).forEach(s => mem[s] = new Map()); return null; };
+  const open = () => dbP || (dbP = new Promise((res, rej) => {
+    let r; try { r = indexedDB.open(NAME, VERSION); } catch(e){ return rej(e); }
+    r.onupgradeneeded = () => { const db = r.result;
+      Object.entries(SCHEMA).forEach(([s, idx]) => { if (!db.objectStoreNames.contains(s)){ const os = db.createObjectStore(s, {keyPath: "id"}); idx.forEach(i => os.createIndex(i, i)); } }); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error("blocked"));
+  }).catch(memInit));
+  const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const tx = async (stores, mode, fn) => {
+    const db = await open(); if (!db) return fn(null);
+    const t = db.transaction(stores, mode);
+    const done = new Promise((res, rej) => { t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
+    const out = await fn(t); await done; return out;
+  };
+  return {
+    backend: async () => (await open()) ? "indexeddb" : "memory",
+    get: (s, id) => tx(s, "readonly", t => t ? req(t.objectStore(s).get(id)) : mem[s].get(id)),
+    all: s => tx(s, "readonly", t => t ? req(t.objectStore(s).getAll()) : [...mem[s].values()]),
+    where: (s, index, value) => tx(s, "readonly", t => t ? req(t.objectStore(s).index(index).getAll(value)) : [...mem[s].values()].filter(r => r[index] === value)),
+    distinct: (s, index) => tx(s, "readonly", t => {
+      if (!t) return [...new Set([...mem[s].values()].map(r => r[index]))];
+      return new Promise((res, rej) => { const out = []; const c = t.objectStore(s).index(index).openKeyCursor(null, "nextunique");
+        c.onsuccess = () => { const cur = c.result; if (cur){ out.push(cur.key); cur.continue(); } else res(out); }; c.onerror = () => rej(c.error); });
+    }),
+    put: (s, recs) => { const list = [].concat(recs); return tx(s, "readwrite", t => { if (!t){ list.forEach(r => mem[s].set(r.id, r)); return list; } const os = t.objectStore(s); list.forEach(r => os.put(r)); return list; }); },
+    remove: (s, id) => tx(s, "readwrite", t => t ? req(t.objectStore(s).delete(id)) : mem[s].delete(id)),
+    clear: () => tx(Object.keys(SCHEMA), "readwrite", t => { if (!t) return memInit(); Object.keys(SCHEMA).forEach(s => t.objectStore(s).clear()); })
+  };
+})();
+const Data = {
+  ...IDB,
+  /** Whole database as one JSON-able object. */
+  async exportAll(){ const out = {app: "astrea", version: 1, exportedAt: new Date().toISOString()}; for (const s of Object.keys(SCHEMA)) out[s] = await IDB.all(s); return out; },
+  /** Check a backup before importing; returns an error string or null. */
+  check(obj){ if (!obj || obj.app !== "astrea") return "That file isn't an Astrea backup."; for (const s of Object.keys(SCHEMA)) if (obj[s] && !Array.isArray(obj[s])) return `The backup's ${s} list is damaged.`; return null; },
+  /** Replace everything with a backup. */
+  async importAll(obj){ await IDB.clear(); for (const s of Object.keys(SCHEMA)) if (obj[s] && obj[s].length) await IDB.put(s, obj[s].filter(r => r && r.id != null)); }
+};
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+
+/* File save: the page's downloads capability when hosted on claude.ai, a plain download link elsewhere. */
+const dlP = window.claude && window.claude.use ? window.claude.use("downloads").catch(() => null) : Promise.resolve(null);
+async function saveFile(filename, text){
+  const dl = await Promise.race([dlP, new Promise(r => setTimeout(() => r(undefined), 1500))]);
+  if (dl){ try { await dl.save({filename, data: text}); return "saved"; } catch(e){ return e && e.code === "declined" ? "declined" : "failed"; } }
+  try { const url = URL.createObjectURL(new Blob([text], {type: "application/json"})); const a = document.createElement("a");
+    a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); return "saved"; }
+  catch(e){ return "failed"; }
+}
+
+/* ===== helpers ===== */
+const pad = n => String(n).padStart(2, "0");
+const fmtMin = t => isFinite(t) ? `${Math.floor(t)}:${pad(Math.round((t % 1) * 60) % 60)}` : "–";
+const fmtSec = s => { if (!isFinite(s)) return "–"; s = Math.round(s); const hh = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60), ss = s % 60; return hh ? `${hh}:${pad(mm)}:${pad(ss)}` : `${mm}:${pad(ss)}`; };
+const parseClock = str => { const p = String(str || "").trim().split(":").map(Number); if (!p.length || p.some(n => !isFinite(n) || n < 0)) return NaN; return p.length === 3 ? p[0]*3600 + p[1]*60 + p[2] : p.length === 2 ? p[0]*60 + p[1] : NaN; };
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseYmd = s => { const [y, m, d] = String(s || "").split("-").map(Number); return y ? new Date(y, m - 1, d) : null; };
+const addWeeks = (d, w) => { const x = new Date(d); x.setDate(x.getDate() + w * 7); return x; };
+const nice = d => d ? d.toLocaleDateString(undefined, {month: "short", day: "numeric", year: "numeric"}) : "–";
+const short = s => { const d = parseYmd(s); return d ? d.toLocaleDateString(undefined, {month: "short", day: "numeric"}) : "–"; };
+const rnd5 = x => Math.round(x / 5) * 5;
+const todayD = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const riegel = (t, d1, d2) => t * Math.pow(d2 / d1, 1.06);
+const twoMile = p => (+p.runMin || 0) + (+p.runSec || 0) / 60;
+
+/* ===== program structure (internal) ===== */
+/* n = the phase number shown to the user. rest/hold/taper are short bridge blocks inside a phase. */
+const BLOCKS = {
+  cap:   {full: 12, min: 8,  n: 1, phase: "Build your base", what: "strength and easy running", bench: "run 6 miles in 60 minutes or less"},
+  vel:   {full: 17, min: 13, n: 2, phase: "Get faster", what: "running volume and speed", bench: "run 20 miles off-road in 8 hours or less"},
+  rest:  {full: 1,  min: 1,  n: 2, phase: "Recovery week", what: "a week off after the 20-mile run", bench: "walk, sleep, eat well. No running, no gym.", label: "This week:"},
+  out:   {full: 18, min: 10, n: 3, phase: "Ruck strong", what: "heavy rucks and work capacity", bench: "ruck 20 miles carrying 50 lb"},
+  hold:  {full: 0,  min: 0,  n: 3, phase: "Hold your fitness", what: "steady training until your taper", bench: "keep every session controlled; nothing new", label: "Until your taper:"},
+  taper: {full: 1,  min: 1,  n: 3, phase: "Taper", what: "short, easy sessions before SFAS", bench: "arrive rested, fed and with your kit sorted", label: "This week:"}
+};
+const GOALS = {sfas: {label: "SFAS", long: "Special Forces Assessment and Selection"}};
+
+function analyse(p){
+  const t = twoMile(p), six = t > 0 ? riegel(t, 2, 6) : NaN;
+  const ruck = +p.ruckMi || 0, lb = +p.ruckLb || 0;
+  const wk = p.runMiWk === "" || p.runMiWk == null ? 15 : +p.runMiWk;   // profiles saved before this question: assume a running base
+  const ruckOk = ruck >= 10 && lb >= 35;
+  const len = {cap: six <= 60 && wk >= 15 ? 8 : 12, vel: six <= 50 ? 13 : 17, out: ruckOk ? BLOCKS.out.min : BLOCKS.out.full};
+  /* Shortest each phase may go: ruck basics are only cut for someone who has already rucked 10+ miles with weight. */
+  const floor = {cap: BLOCKS.cap.min, vel: BLOCKS.vel.min, out: ruckOk ? BLOCKS.out.min : len.out};
+  const FIXED = BLOCKS.rest.full + BLOCKS.taper.full;
+  const start = parseYmd(p.start) || todayD(), target = parseYmd(p.target);
+  const avail = target ? Math.floor((target - start) / 864e5 / 7) : NaN;
+  const w = {...len};
+  const need = w.cap + w.vel + w.out + FIXED, minNeed = floor.cap + floor.vel + floor.out + FIXED;
+  const toTwo = mins => fmtMin(mins / Math.pow(3, 1.06));
+  const req = [];
+  if (len.cap > 8) req.push(six > 60 ? `a 2-mile run of ${toTwo(60)} or faster${wk < 15 ? " and 15+ miles of running a week" : ""} (saves 4 weeks of base building)` : "at least 15 miles of running a week (saves 4 weeks of base building)");
+  if (len.vel > 13) req.push(`a 2-mile run of about ${toTwo(50)} (saves 4 weeks of run build-up)`);
+  if (!ruckOk) req.push(`a 10-mile ruck with at least 35 lb already done (saves 8 weeks of ruck basics)`);
+  let compressed = false, hold = 0;
+  if (p.keep && isFinite(avail) && need > avail){
+    compressed = true; let over = need - avail;
+    for (const k of ["vel", "cap", "out"]){ const cut = Math.min(over, w[k] - floor[k]); w[k] -= cut; over -= cut; }
+  } else if (isFinite(avail) && need <= avail){
+    /* Spare weeks: first give back the full base and run build-up, then hold fitness until the taper. */
+    let spare = avail - need;
+    for (const k of ["cap", "vel"]){ const add = Math.min(spare, BLOCKS[k].full - w[k]); w[k] += add; spare -= add; }
+    hold = spare;
+  }
+  const plan = [{k: "cap", weeks: w.cap}, {k: "vel", weeks: w.vel}, {k: "rest", weeks: BLOCKS.rest.full}, {k: "out", weeks: w.out}];
+  if (hold > 0) plan.push({k: "hold", weeks: hold});
+  plan.push({k: "taper", weeks: BLOCKS.taper.full});
+  const planWeeks = plan.reduce((a, b) => a + b.weeks, 0);
+  return {plan, need, minNeed, planWeeks, avail, start, target, six, req, compressed, hold,
+    realistic: addWeeks(start, need), fits: isFinite(avail) && need <= avail, possible: isFinite(avail) && minNeed <= avail};
+}
+
+/* Weekly layouts: the training days of one template week. */
+function capWeek(tw){
+  const c = Math.floor((tw - 1) / 4), w = (tw - 1) % 4 + 1;
+  if (tw === 12) return [{d: 2, k: "lss", min: [30, 30]}, {d: 4, k: "lss", min: [30, 30]}, {d: 6, k: "bench", b: "cap"}];
+  if (w === 4) return [{d: 1, k: "deloadLift"}, {d: 2, k: "lss", min: [30, 30]}, {d: 4, k: "lss", min: [30, 30]}, {d: 6, k: "lss", min: [30, 30]}];
+  const sh = [[30, 60], [60, 90], [60, 120]][c], lg = [[60, 90], [90, 120], [120, 150]][c];
+  return [{d: 1, k: "op", prim: "bench", w}, {d: 2, k: "lss", min: sh}, {d: 3, k: "op", prim: "squat", w},
+          {d: 4, k: "lss", min: sh}, {d: 5, k: "op", prim: "dead", w}, {d: 6, k: "lss", min: lg, long: true}];
+}
+function velWeek(tw){
+  const c = Math.floor((tw - 1) / 4), w = (tw - 1) % 4 + 1;
+  if (tw === 16) return [{d: 2, k: "lssMi", mi: 2}, {d: 4, k: "lssMi", mi: 2}, {d: 6, k: "lssMi", mi: 3}];
+  if (tw === 17) return [{d: 2, k: "lssMi", mi: 3}, {d: 4, k: "lssMi", mi: 2}, {d: 6, k: "lssMi", mi: 2}, {d: 7, k: "bench", b: "vel"}];
+  if (w === 4) return [{d: 1, k: "deloadLift"}, {d: 2, k: "lssMi", mi: 3 + c}, {d: 4, k: "lssMi", mi: 3 + c}, {d: 6, k: "lssMi", mi: 3 + c}];
+  const str = c === 3 ? {k: "se2", w} : {k: "ft", w};
+  const q = w === 1 ? {k: "tempo", mi: [3, 5]} : w === 2 ? {k: "hill", min: [[30, 45], [45, 60], [60, 90], [60, 90]][c]} : {k: "r800", reps: c < 2 ? [3, 5] : [5, 8]};
+  const lr = 8 + c * 3 + (w - 1), b2b = w === 3 && c >= 1;
+  const days = [{d: 1, ...str, n: 1}, {d: 2, k: "lssMi", mi: w === 1 ? 5 + c : 6 + 2 * c}, {d: 3, ...q}, {d: 4, ...str, n: 2}];
+  if (!b2b) days.push({d: 5, k: "lssMi", mi: 3 + c});
+  days.push({d: 6, k: "lr", mi: lr});
+  if (b2b) days.push({d: 7, k: "lr", mi: 6 + 2 * c, b2b: true});
+  return days;
+}
+function outWeek(tw){
+  const c = Math.floor((tw - 1) / 4), w = (tw - 1) % 4 + 1, load = [30, 35, 40, 45][Math.min(c, 3)];
+  if (tw === 16) return [2, 4, 6].map(d => ({d, k: "lss", min: [30, 30]}));
+  if (tw === 17) return [{d: 2, k: "lss", min: [30, 30]}, {d: 4, k: "lss", min: [30, 30]}, {d: 6, k: "bench", b: "out"}];
+  if (tw === 18) return [{d: 2, k: "lss", min: [30, 45]}, {d: 3, k: "ft", w: 1, n: 1}, {d: 5, k: "lss", min: [30, 45]}, {d: 6, k: "ruck", mi: 6, lb: 35, after: true}];
+  if (w === 4) return [{d: 1, k: c < 2 ? "deloadLift" : "seDeload"}, {d: 2, k: "lss", min: [30, 45]}, {d: 4, k: "lss", min: [30, 45]}, {d: 6, k: "lss", min: [30, 45]}];
+  const days = [];
+  if (c < 2){
+    days.push({d: 1, k: "ft", w, n: 1}, {d: 2, k: "sruck", mi: 2 + 2 * c, lb: load}, {d: 3, k: "lss", min: [60, 120]}, {d: 4, k: "ft", w, n: 2});
+    if (w === 1) days.push({d: 5, k: "fk", mi: 5});
+    if (w === 2) days.push({d: 5, k: "peggy", min: [[30, 45], [45, 60]][c]});
+    days.push({d: 6, k: "ruck", mi: 4 + 4 * c + (w - 1), lb: load});
+    if (w === 3) days.push({d: 7, k: "ruck", mi: 4 + 2 * c, lb: load, b2b: true});
+  } else {
+    const pmMin = c === 2 ? [30, 40, 50][w - 1] : 60;          // evening runs build up instead of starting at an hour
+    days.push({d: 1, k: "se3", w, n: 1, pm: true, pmMin}, {d: 2, k: "sruck", mi: 6 + 2 * (c - 2), lb: load}, {d: 3, k: "se3", w, n: 2, pm: true, pmMin});
+    if (w === 1) days.push({d: 4, k: "mr", reps: [3, 5]});
+    if (w === 2) days.push({d: 4, k: "hill", min: [45, 90]});
+    days.push({d: 5, k: "se3", w, n: 3, pm: w !== 3, pmMin});
+    days.push({d: 6, k: "ruck", mi: 12 + 4 * (c - 2) + (w - 1), lb: load});
+    if (w === 3) days.push({d: 7, k: "ruck", mi: 8 + 2 * (c - 2), lb: load, b2b: true});
+  }
+  return days;
+}
+/* Hold: spare weeks between the ruck benchmark and the taper. Steady, no new peaks; every 4th week light. */
+function holdWeek(tw){
+  const w = (tw - 1) % 4 + 1;
+  if (w === 4) return [{d: 1, k: "seDeload"}, {d: 2, k: "lss", min: [30, 45]}, {d: 4, k: "lss", min: [30, 45]}, {d: 6, k: "lss", min: [30, 45]}];
+  return [{d: 1, k: "se3", w: 1, n: 1, pm: true, pmMin: 45}, {d: 2, k: "sruck", mi: 6, lb: 45}, {d: 3, k: "ft", w: 1, n: 1},
+          {d: 4, ...(w === 2 ? {k: "hill", min: [45, 60]} : {k: "lss", min: [45, 60]})}, {d: 6, k: "ruck", mi: [10, 12, 12][w - 1], lb: 45}];
+}
+const WEEKS = {cap: capWeek, vel: velWeek, out: outWeek, hold: holdWeek,
+  rest: () => [{d: 1, k: "rest"}],
+  taper: () => [{d: 1, k: "lss", min: [30, 30]}, {d: 3, k: "sruck", mi: 4, lb: 35, taper: true}, {d: 5, k: "lss", min: [20, 20]}]};
+function schedule(plan){
+  const list = []; let wkBase = 0;
+  plan.forEach((b, bi) => {
+    const off = Math.max(0, BLOCKS[b.k].full - b.weeks);
+    for (let i = 1; i <= b.weeks; i++){ const tw = off + i;
+      WEEKS[b.k](tw).forEach(s => list.push({...s, bi, block: b.k, tw, wk: wkBase + i, deload: tw % 4 === 0})); }
+    wkBase += b.weeks;
+  });
+  return list;
+}
+
+/* ===== session builder =====
+   Each item: {n (shown), ex (exercise name for records), meta, d, sets:[{lbl, reps, weight, distance (mi), time (s)}]} */
+const NAMES = {squat: "Back squat", bench: "Bench press", dead: "Deadlift"};
+const mid = (lo, hi) => Math.round((lo + hi) / 2);            // "as written": middle of each range
+const S = (lbl, o) => ({lbl, ...o});
+const DONE = o => [S("Done", o)];
+const item = (n, meta, d, sets, ex) => ({n, ex: ex || n, meta, d, sets: sets || DONE()});
+const nSets = (k, f) => Array.from({length: k}, (_, i) => typeof f === "function" ? f(i) : f);
+const RX = /^[\d–]+( reps?| heavier| m| s)?( @ .+)?$/;      // a set written as reps (and load): grouped as "sets × reps @ load"
+const IMPACT = new Set(["lss", "lssMi", "tempo", "hill", "r800", "mr", "fk", "peggy", "lr", "sruck", "ruck", "bench"]);
+
+function build(s, P, injury){
+  const rm = {squat: +P.squat || 0, bench: +P.bench || 0, dead: +P.dead || 0};
+  const W8 = (lift, pct) => rm[lift] ? rnd5(rm[lift] * pct) : null;
+  const L = (lift, pct) => rm[lift] ? `${W8(lift, pct)} lb` : `${Math.round(pct * 100)}%`;
+  const lift = (reps, l, pct) => S(`${reps} @ ${L(l, pct)}`, {reps: parseInt(reps), weight: W8(l, pct)});
+  const maxPU = Math.max(1, +P.pullups || 0), maxPush = Math.max(1, +P.pushups || 0);
+  const pace = twoMile(P) / 2;
+  const easyCardio = injury ? "Easy bike or row" : "Walk, then easy jog";
+  const W = {
+    lift: [item("Easy bike, row or jog", "5 min"), item("Mobility: leg swings, hip openers, band pull-aparts", "1 round", "About 10 reps of each")],
+    run: [item(easyCardio, "10 min"), item("Drills: leg swings, high knees, A-skips", "2 rounds", "20 m each")],
+    fast: [item(injury ? "Easy bike or row" : "Easy jog", "10–15 min"), item("Drills + strides", "4 × 20 s", "Build to fast, not a sprint", nSets(4, i => S(`Stride ${i + 1}`)))],
+    ruck: [item("Walk without the ruck", "5 min"), item("Hip and ankle circles, calf raises", "3 min"), item("Kit check: boots laced, socks smooth, straps snug", "1 check")],
+    se: [item(injury ? "Easy bike" : "Easy jog or jumping jacks", "5 min"), item("One easy round of the circuit", "half reps")]
+  };
+  const C = {
+    lift: [item("Walk", "5 min"), item("Stretch hips, hamstrings, chest, lats", "5 min")],
+    run: [item("Walk", "5 min"), item("Stretch calves, quads, hip flexors", "5 min")],
+    ruck: [item("Feet: dry them, check for hot spots, tape as needed", "1 check"), item("Walk + stretch calves, hips, back", "5 min")]
+  };
+  let title, why = "", warm = W.run, main = [], extra = [], cool = C.run, mainT = "Main work", extraT = "Accessories", held = false;
+  const pullups = pct => { const pu = Math.max(1, Math.round(maxPU * pct)); return {pu, k: 4}; };
+
+  const opSession = () => {
+    const order = {bench: ["bench", "squat", "dead"], squat: ["squat", "bench", "dead"], dead: ["dead", "bench", "squat"]}[s.prim];
+    const pct = [.65, .70, .75][s.w - 1], prim = order[0];
+    title = `Strength: ${NAMES[prim].toLowerCase()} day`; warm = W.lift; cool = C.lift;
+    main.push(s.w < 3
+      ? item(`${NAMES[prim]}: heavy double or triple`, "work up", "Climb in small jumps to a heavy 2–3 reps for today, then stop. The weight will move with your fatigue; that's the point.",
+          [lift("5", prim, .6), lift("3", prim, .7), lift("3", prim, .8), S(`2–3 @ ${L(prim, .85)}+`, {reps: 2, weight: W8(prim, .85)})], NAMES[prim])
+      : item(`${NAMES[prim]}: peak day`, "triple, then singles", "One triple at about 85%, then add a little weight and hit singles or doubles while form stays crisp.",
+          [lift("3", prim, .85), ...nSets(3, S("1–2 heavier", {reps: 1}))], NAMES[prim]));
+    order.slice(1).forEach(l => main.push(item(NAMES[l], `4 × 5 @ ${Math.round(pct * 100)}%`, "Lighter volume work. Rest 2–3 min.", nSets(4, lift("5", l, pct)))));
+    const {pu} = pullups([.5, .6, .7][s.w - 1]);
+    extra.push(item("Pull-ups", `4 × ${pu}`, `${[50, 60, 70][s.w - 1]}% of your max reps`, nSets(4, S(`${pu} reps`, {reps: pu}))));
+    extra.push({bench: item("Hanging knee raises", "3 × 12", "", nSets(3, S("12", {reps: 12}))),
+                squat: item("Back extensions", "3 × 12", "", nSets(3, S("12", {reps: 12}))),
+                dead: item("Farmer carry, heavy dumbbells", "3 × 40 m", "Tall posture, no shrug", nSets(3, S("40 m", {distance: 40 / 1609.34})))}[prim]);
+  };
+  const ftSession = () => {
+    const reps = [5, 4, 3][s.w - 1], pct = [.75, .80, .85][s.w - 1];
+    title = `Strength: squat, bench, pull-ups (${s.n === 1 ? "A" : "B"})`; warm = W.lift; cool = C.lift;
+    ["squat", "bench"].forEach(l => main.push(item(NAMES[l], `4 × ${reps} @ ${Math.round(pct * 100)}%`, "Rest 2–5 min. Finish every rep clean before adding sets.", nSets(4, lift(String(reps), l, pct)))));
+    const {pu} = pullups([.6, .7, .8][s.w - 1]);
+    main.push(item("Pull-ups", `4 × ${pu}`, "Add a vest or belt once these feel easy", nSets(4, S(`${pu} reps`, {reps: pu}))));
+    extra.push(item("Plank", "3 × 45 s", "", nSets(3, S("45 s", {time: 45}))));
+    why = "Two short lifting days a week keep you strong while running or rucking takes priority.";
+  };
+  const seSession = (pct, circuits, label, pm) => {
+    title = label; warm = W.se; cool = C.lift; mainT = "Circuit";
+    const ex = [["Push-ups", maxPush], ["Pull-ups", maxPU], [`Step-ups${pct < .9 ? ", 20 lb vest or ruck" : ""}, per leg`, 40, "Step-ups"], ["Sit-ups", 60]];
+    main = ex.map(([n, mx, exn]) => { const r = Math.max(1, Math.round(mx * pct)); return item(n, `${circuits} × ${r}`, "", nSets(circuits, S(`${r}`, {reps: r})), exn); });
+    why = `Move through the exercises with little rest; rest 3–5 min between rounds. Reps are ${Math.round(pct * 100)}% of your max. If a set dies, take 30 s and finish it in mini-sets.`;
+    if (pm){ extraT = "Second session (later today)"; const m = s.pmMin || 60;
+      extra.push(injury ? item("Easy bike or row (Zone 2)", `${m} min`, "Low-impact while injury mode is on.", DONE({time: m * 60}), "Bike or row")
+                        : item("Easy run", `${m} min`, "Separate it from the circuit by a few hours if you can.", DONE({time: m * 60}), "Easy run")); }
+  };
+
+  if (s.k === "rest") return {title: "Recovery week", held: false,
+    why: "You just ran 20 miles. No running, rucking or lifting this week: your legs rebuild now. Walking is fine. Rucking starts next week.",
+    secs: [["This week", [item("Easy walks", "30–45 min, most days", "Flat ground, no pack.", DONE({time: 40 * 60}), "Walk")], true],
+           ["Recovery", [item("Sleep 8+ hours", "every night"), item("Eat well: carbs and protein at every meal", "all week"),
+             item("Check shins, knees, feet", "end of week", "Anything still sore after 5 days, or sore to press on one spot? Get it looked at before rucking.")], false]]};
+  switch (s.k){
+    case "op": opSession(); break;
+    case "ft": ftSession(); break;
+    case "se2": seSession([.5, .6, .7][s.w - 1], 4, `Muscular endurance circuit (${s.n === 1 ? "A" : "B"})`); break;
+    case "se3": if (s.n === 3) seSession(.9, 3, "Muscular endurance: 3 big rounds", s.pm); else seSession([.5, .6, .7][s.w - 1], 4, "Muscular endurance circuit + easy run", s.pm); break;
+    case "seDeload": seSession(.3, 2, "Light week: easy circuit", false); why = "Light week. 30% of your max reps, no vest. Retest your push-up and pull-up max at the end of the week."; break;
+    case "deloadLift":
+      title = "Light week: easy lifting"; warm = W.lift; cool = C.lift;
+      ["squat", "bench", "dead"].forEach(l => main.push(item(NAMES[l], "2 × 5 @ 40%", "", nSets(2, lift("5", l, .4)))));
+      { const r = Math.max(1, Math.round(maxPU * .3)); main.push(item("Pull-ups", `2 × ${r}`, "", nSets(2, S(`${r} reps`, {reps: r})))); }
+      why = "Recovery week. Keep it light even if you feel great: this is when the last three weeks turn into fitness."; break;
+    case "lss": { const m = mid(s.min[0], s.min[1]); title = s.long ? "Long easy run" : "Easy run"; warm = [item("Walk", "3–5 min")];
+      main.push(item("Easy run (Zone 2)", `${m} min`, s.block === "cap" ? "Flat road or trail. Easy enough to talk in paragraphs, about 4 out of 10 effort." : "Easy pace, trails welcome. Walk steep bits.", DONE({time: m * 60}), s.long ? "Long run" : "Easy run"));
+      if (s.deload) why = "Light week: short and easy."; break; }
+    case "lssMi": title = "Easy trail run"; warm = [item("Walk", "3–5 min")];
+      main.push(item("Easy run (Zone 2)", `${s.mi} mi`, "Conversational pace on trails. This run builds mileage and helps you recover.", DONE({distance: s.mi}), "Easy run"));
+      if (s.deload) why = "Light week. Walking, cycling or swimming are fine instead."; break;
+    case "tempo": { const mi = mid(s.mi[0], s.mi[1]); title = "Tempo run"; mainT = "Run";
+      main.push(item("Warm-up mile, easy", "1 mi", "", DONE({distance: 1}), "Easy run"), item("Tempo", `${mi} mi`, "Comfortably hard, about 7–8 out of 10. You can say short phrases, not sentences.", DONE({distance: mi}), "Tempo run"), item("Cool-down mile, easy", "1 mi", "", DONE({distance: 1}), "Easy run")); break; }
+    case "hill": { const m = mid(s.min[0], s.min[1]); title = "Hill session"; mainT = "Hills";
+      main.push(item("Hill ladder", `${m} min`, "On a steady hill: run up 1, 2, 3, 4, 5 min, then back down the ladder, jogging down to recover. Repeat the ladder to fill the time, or run one long continuous climb.",
+        nSets(Math.max(1, Math.round(m / 25)), i => S(`Ladder ${i + 1}`, {time: 25 * 60})), "Hill session")); break; }
+    case "r800": { const k = mid(s.reps[0], s.reps[1]), p = pace > 0 ? pace / 2 * .97 : 0; title = "800 m repeats"; warm = W.fast; mainT = "Intervals";
+      main.push(item("800 m repeats", `${k} × 800 m`, `Hard but even${p ? `, about ${fmtMin(p)} each` : ""}. Jog or walk half the rep's time between.`, nSets(k, i => S(`#${i + 1}`, {distance: .5, time: p ? Math.round(p * 60) : null})))); break; }
+    case "mr": { const k = mid(s.reps[0], s.reps[1]), p = pace > 0 ? pace * 1.02 : 0; title = "Mile repeats"; warm = W.fast; mainT = "Intervals";
+      main.push(item("Mile repeats", `${k} × 1 mi`, `Fastest pace you can hold for every rep${p ? `, about ${fmtMin(p)}/mi` : ""}. Recover for half your mile time.`, nSets(k, i => S(`Mile ${i + 1}`, {distance: 1, time: p ? Math.round(p * 60) : null})))); break; }
+    case "fk": title = "Fartlek run"; mainT = "Run";
+      main.push(item("Fartlek, off-road", `${s.mi} mi`, "Jog 10–15 min easy, then repeat: 3–5 min easy, 10–60 s fast. Short surges near all-out, longer ones controlled.", DONE({distance: s.mi}), "Fartlek run")); break;
+    case "peggy": { const m = mid(s.min[0], s.min[1]); title = "Hill circuit"; mainT = "Circuit";
+      main.push(item("Hill circuit", `${m} min`, "Short steep hill, 5–20 lb vest. Jog up and down without stopping; at each top do 10–20 reps, rotating push-ups, air squats, burpees.", nSets(Math.max(1, Math.round(m / 15)), i => S(`${(i + 1) * 15} min`, {time: 15 * 60})))); break; }
+    case "lr": title = s.b2b ? "Long run, day two" : "Long run"; mainT = "Run"; warm = [item("Walk, then easy jog", "5–10 min")];
+      main.push(item("Long run, off-road", `${s.mi} mi`, `Easy effort on hilly trails. Jog what you can, power-hike the steep parts. Eat and drink every 30–45 min.${s.b2b ? " Second long run in two days: tired legs are the point." : ""}`, DONE({distance: s.mi}), "Long run")); break;
+    case "sruck": { const tgt = s.lb >= 40 ? "13–14 min/mi" : "15 min/mi"; title = s.taper ? "Short ruck" : "Speed ruck"; warm = W.ruck; cool = C.ruck; mainT = "Ruck";
+      main.push(item(s.taper ? "Short ruck" : "Speed ruck", `${s.mi} mi @ ${s.lb} lb`, s.taper ? "Easy pace in the boots and kit you'll take to selection. Nothing should hurt or rub." : `Work on pace: aim for ${tgt}. No running with the ruck.`, nSets(s.mi, i => S(`Mile ${i + 1}`, {distance: 1, weight: s.lb})))); break; }
+    case "ruck": title = s.after ? "Easy ruck" : s.b2b ? "Long ruck, day two" : "Long ruck"; warm = W.ruck; cool = C.ruck; mainT = "Ruck";
+      main.push(item("Ruck", `${s.mi} mi @ ${s.lb} lb`, s.after ? "Easy pace, light pack. Shake out the legs after the 20-miler." : `Distance first, pace second. Hilly ground if you have it.${s.b2b ? " Back-to-back with yesterday." : ""}`,
+        nSets(Math.ceil(s.mi / 4), i => S(`Miles ${i * 4 + 1}–${Math.min(s.mi, i * 4 + 4)}`, {distance: Math.min(s.mi, i * 4 + 4) - i * 4, weight: s.lb})), "Long ruck")); break;
+    case "bench": {
+      const B = {cap: ["Benchmark: 6-mile run", "6 mi", "Road or flat trail. Goal: 60 minutes or less.", 6, null],
+                 vel: ["Benchmark: 20-mile trail run", "20 mi", "Off-road, 8 hours or less. Fuel every 30–45 min. Don't blow up early.", 20, null],
+                 out: ["Benchmark: 20-mile ruck", "20 mi @ 50 lb", "At or near your target pace, hilly ground if possible.", 20, 50]}[s.b];
+      title = B[0]; mainT = "Test"; warm = s.b === "out" ? W.ruck : W.run; cool = s.b === "out" ? C.ruck : C.run;
+      main.push(item(B[0].replace("Benchmark: ", ""), B[1], B[2], DONE({distance: B[3], weight: B[4]}), B[0]));
+      why = "Pass this and you move on to the next phase."; break;
+    }
+  }
+
+  if (s.block === "taper" && !why) why = "Taper week: short and easy. The fitness is built; arrive rested, fed and with your kit sorted.";
+  if (s.block === "hold" && !why) why = "Holding your fitness until the taper. Steady work, no new peaks.";
+  /* Injury mode: running and impact work become low-impact cardio of similar length. */
+  if (injury && IMPACT.has(s.k)){
+    const orig = title;
+    const mins = {lss: () => mid(s.min[0], s.min[1]), lssMi: () => s.mi * 10, lr: () => Math.min(150, s.mi * 11), fk: () => 50,
+                  sruck: () => Math.min(120, s.mi * 15), ruck: () => Math.min(150, s.mi * 15), bench: () => 45}[s.k];
+    warm = [item("Easy bike or row", "5 min")]; cool = [item("Easy spin + stretch", "5 min")]; extra = [];
+    if (s.k === "r800" || s.k === "mr"){
+      const k = mid(s.reps[0], s.reps[1]), on = s.k === "r800" ? 3 : 6;
+      title = "Low-impact intervals"; mainT = "Intervals";
+      main = [item("Bike or row intervals", `${k} × ${on} min hard`, `Hard but even. Spin easy for ${on / 2} min between.`, nSets(k, i => S(`#${i + 1}`, {time: on * 60})), "Bike or row intervals")];
+    } else if (s.k === "tempo" || s.k === "hill" || s.k === "peggy"){
+      const m = s.k === "tempo" ? mid(s.mi[0], s.mi[1]) * 8 : mid(s.min[0], s.min[1]);
+      title = "Low-impact hard effort"; mainT = "Cardio";
+      main = [item(s.k === "tempo" ? "Bike or row, tempo" : "Bike, high resistance", `${m} min`, s.k === "tempo" ? "Comfortably hard, 7–8 out of 10." : "Seated climbs: 3 min heavy, 2 min easy, repeat.", DONE({time: m * 60}), "Bike or row, hard")];
+    } else {
+      const m = mins();
+      title = s.k === "bench" ? "Low-impact cardio (benchmark on hold)" : "Low-impact cardio"; mainT = "Cardio";
+      main = [item("Bike or row, easy (Zone 2)", `${m} min`, "Steady and easy. Stop if it hurts.", DONE({time: m * 60}), "Bike or row")];
+      if (s.k === "bench"){ held = true; why = "The benchmark waits until you're pain-free. Logging this won't move your plan forward."; }
+    }
+    if (!held) why = `Replaces "${orig}".`;
+  }
+  const secs = [["Warm-up", warm, false], [mainT, main, true]];
+  if (extra.length) secs.push([extraT, extra, true]);
+  secs.push(["Cooldown", cool, false]);
+  return {title, why, secs, held};
+}
+
+/* ===== onboarding ===== */
+const BLANK = {goal: "", target: "", runMin: "", runSec: "", runMiWk: "", ruckMi: "", ruckLb: "", squat: "", bench: "", dead: "", pushups: "", pullups: ""};
+function Num({id, label, unit, value, onChange, max}){
+  return h("div", {className: "fl big"}, h("label", {htmlFor: id}, label),
+    h("div", {className: "unit"}, h("input", {id, type: "number", inputMode: "decimal", min: 0, max, value, onChange: e => onChange(e.target.value)}), unit && h("span", null, unit)));
+}
+function Onboarding({initial, onDone, onCancel}){
+  const [p, setP] = useState({...BLANK, ...initial});
+  const [step, setStep] = useState(0), [err, setErr] = useState("");
+  const set = k => v => setP(x => ({...x, [k]: v}));
+  const tmr = new Date(todayD()); tmr.setDate(tmr.getDate() + 1);
+  const steps = [
+    {ok: () => p.goal === "sfas", view: () => h(React.Fragment, null,
+      h("h1", null, "What are you training for?"), h("p", {className: "lead"}, "Your plan is built backwards from this."),
+      h("button", {className: "choice", "aria-pressed": p.goal === "sfas", onClick: () => set("goal")("sfas")}, h("b", null, "SFAS"), h("span", null, "Special Forces Assessment and Selection")),
+      h("p", {className: "more"}, "More goals are coming."))},
+    {ok: () => { const d = parseYmd(p.target); return d && d > todayD() || "Pick a date after today."; }, view: () => h(React.Fragment, null,
+      h("h1", null, "When is your SFAS date?"), h("p", {className: "lead"}, "Your report date, or your best guess. You can change it later."),
+      h("div", {className: "fl big"}, h("label", {htmlFor: "target"}, "Target date"), h("input", {id: "target", type: "date", min: ymd(tmr), value: p.target, onChange: e => set("target")(e.target.value)})))},
+    {ok: () => (+p.runMin > 0 && +p.runMin < 60 && (p.runSec === "" || (+p.runSec >= 0 && +p.runSec < 60))) || "Enter minutes and seconds, e.g. 16 and 30.", view: () => h(React.Fragment, null,
+      h("h1", null, "How fast is your 2-mile run?"), h("p", {className: "lead"}, "Your most recent all-out time. A rough number is fine."),
+      h("div", {className: "fields"}, h(Num, {id: "run-min", label: "Minutes", value: p.runMin, onChange: set("runMin")}), h(Num, {id: "run-sec", label: "Seconds", value: p.runSec, onChange: set("runSec"), max: 59})))},
+    {ok: () => (p.runMiWk !== "" && +p.runMiWk >= 0) || "Enter a number. 0 is fine.", view: () => h(React.Fragment, null,
+      h("h1", null, "How much do you run each week?"), h("p", {className: "lead"}, "Your average over the last month. Enter 0 if you're not running yet. This sets how fast your mileage builds."),
+      h("div", {className: "fl big"}, h("label", {htmlFor: "run-wk"}, "Weekly running"), h("div", {className: "unit"}, h("input", {id: "run-wk", type: "number", inputMode: "decimal", min: 0, value: p.runMiWk, onChange: e => set("runMiWk")(e.target.value)}), h("span", null, "mi/week"))),
+      +p.runMiWk > 0 && +p.runMiWk < 10 && h("p", {className: "more"}, "Under 10 miles a week: the first weeks will be a big step up. Walk breaks in the easy runs are fine."))},
+    {ok: () => (p.ruckMi !== "" && p.ruckLb !== "") || "Enter both. Use 0 if you haven't rucked yet.", view: () => h(React.Fragment, null,
+      h("h1", null, "What's your longest ruck?"), h("p", {className: "lead"}, "The longest you've carried a loaded pack in one go. Enter 0 if none."),
+      h("div", {className: "fields"}, h(Num, {id: "ruck-mi", label: "Distance", unit: "miles", value: p.ruckMi, onChange: set("ruckMi")}), h(Num, {id: "ruck-lb", label: "Pack weight", unit: "lb", value: p.ruckLb, onChange: set("ruckLb")})))},
+    {ok: () => ["squat", "bench", "dead"].every(k => +p[k] > 0) || "Enter all three. An estimate is fine.", view: () => h(React.Fragment, null,
+      h("h1", null, "Your one-rep maxes"), h("p", {className: "lead"}, "The most you can lift once with good form. Estimate if you haven't tested recently."),
+      h("div", {className: "fields three"}, h(Num, {id: "squat", label: "Squat", unit: "lb", value: p.squat, onChange: set("squat")}),
+        h(Num, {id: "bench", label: "Bench press", unit: "lb", value: p.bench, onChange: set("bench")}), h(Num, {id: "dead", label: "Deadlift", unit: "lb", value: p.dead, onChange: set("dead")})))},
+    {ok: () => (p.pushups !== "" && p.pullups !== "") || "Enter both. 0 pull-ups is a fine place to start.", view: () => h(React.Fragment, null,
+      h("h1", null, "Max push-ups and pull-ups"), h("p", {className: "lead"}, "Most clean reps in one set, no rest."),
+      h("div", {className: "fields"}, h(Num, {id: "pushups", label: "Push-ups", unit: "reps", value: p.pushups, onChange: set("pushups")}), h(Num, {id: "pullups", label: "Pull-ups", unit: "reps", value: p.pullups, onChange: set("pullups")})))}
+  ];
+  const isGap = step === steps.length;
+  const base = {...p, start: initial.start || ymd(todayD())};
+  const a = isGap ? analyse(base) : null;
+  const next = () => {
+    const ok = steps[step].ok();
+    if (ok !== true){ setErr(typeof ok === "string" ? ok : "Answer to continue."); return; }
+    setErr("");
+    if (step < steps.length - 1) return setStep(step + 1);
+    const prof = {...base, keep: false}, res = analyse(prof);
+    if (res.fits) onDone(prof, {kind: "ok", text: res.hold ? `You're on track: a ${res.planWeeks}-week plan. You finish the hard phases ${res.hold} week${res.hold === 1 ? "" : "s"} early and hold your fitness until the taper.` : `You're on track: a ${res.planWeeks}-week plan ending on your SFAS date.`});
+    else setStep(steps.length);
+  };
+  const back = () => { setErr(""); if (step === 0) onCancel && onCancel(); else setStep(step - 1); };
+  return h("div", {className: "ob"},
+    h("div", {className: "obtop"},
+      (step > 0 || onCancel) ? h("button", {className: "back", onClick: back}, step === 0 ? "Cancel" : "‹ Back") : h("span", {style: {minWidth: 64}}),
+      h("div", {className: "dots", "aria-label": `Step ${Math.min(step + 1, steps.length)} of ${steps.length}`}, steps.map((_, i) => h("i", {key: i, className: (i <= step ? "on" : "") + (i === step ? " cur" : "")}))),
+      h("span", {style: {minWidth: 64}})),
+    isGap
+      ? h(React.Fragment, null,
+          h("div", {className: "obbody"}, h("h1", null, "That date is tight"),
+            h("div", {className: "gap"},
+              h("p", null, `From where you are today, the full plan takes ${a.need} weeks. You have ${a.avail} until ${nice(a.target)}.`),
+              a.possible && a.req.length ? h(React.Fragment, null, h("p", null, "To fit it in, you'd need to be starting from:"), h("ul", null, a.req.map((t, i) => h("li", {key: i}, t))))
+                : h("p", null, `Even from a strong starting point this plan needs at least ${a.minNeed} weeks.`),
+              h("p", null, `Training at the normal pace, you'd be ready by ${nice(a.realistic)}.`))),
+          h("div", {className: "obnext stack"},
+            h("button", {className: "primary go", onClick: () => onDone({...base, target: ymd(a.realistic), keep: false}, {kind: "ok", text: `Date moved to ${nice(a.realistic)}. You're on track.`})}, `Move my date to ${nice(a.realistic)}`),
+            h("button", {className: "secondary", onClick: () => onDone({...base, keep: true}, {kind: "warn", text: a.possible ? "Compressed plan: you'll start later in each phase, so the early weeks are harder." : `Even compressed, the plan runs ${a.minNeed - a.avail} weeks past your date.`})}, "Keep my date and train harder")))
+      : h(React.Fragment, null,
+          h("div", {className: "obbody"}, steps[step].view(), h("p", {className: "err", role: "alert"}, err)),
+          h("div", {className: "obnext"}, h("button", {className: "primary", onClick: next}, step === steps.length - 1 ? "Build my plan" : "Next"))));
+}
+
+/* ===== main app ===== */
+function Menu({injury, onInjury, onExport, onImportFile, onEdit, onReset}){
+  const [open, setOpen] = useState(false), [confirm, setConfirm] = useState(false), ref = useRef(null), file = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = e => { if (ref.current && !ref.current.contains(e.target)){ setOpen(false); setConfirm(false); } };
+    const esc = e => { if (e.key === "Escape"){ setOpen(false); setConfirm(false); } };
+    document.addEventListener("pointerdown", close); document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  const shut = () => { setOpen(false); setConfirm(false); };
+  return h("div", {ref},
+    h("button", {className: "gear", "aria-label": "Settings", "aria-expanded": open, onClick: () => { setOpen(!open); setConfirm(false); }},
+      h("svg", {width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round"},
+        h("circle", {cx: 12, cy: 12, r: 3}),
+        h("path", {d: "M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"}))),
+    h("input", {ref: file, type: "file", accept: "application/json,.json", hidden: true, onChange: e => { const f = e.target.files[0]; e.target.value = ""; if (f) onImportFile(f); }}),
+    open && h("div", {className: "menu", role: "menu"},
+      h("button", {role: "menuitemcheckbox", "aria-checked": injury, onClick: () => onInjury(!injury)}, "Report injury / pain", h("span", {className: "sw" + (injury ? " on" : ""), "aria-hidden": true})),
+      h("hr"),
+      h("button", {role: "menuitem", onClick: () => { shut(); onExport(); }}, "Export data"),
+      h("button", {role: "menuitem", onClick: () => { shut(); file.current.click(); }}, "Import data"),
+      h("hr"),
+      h("button", {role: "menuitem", onClick: () => { shut(); onEdit(); }}, "Edit goal and baseline"),
+      h("button", {role: "menuitem", className: "danger", onClick: () => confirm ? (shut(), onReset()) : setConfirm(true)}, confirm ? "Tap again to erase everything" : "Start fresh")));
+}
+
+function Workout({sess, P, injury, onComplete, onHistory}){
+  const [open, setOpen] = useState(false), [checks, setChecks] = useState({}), [result, setResult] = useState("");
+  const idx = sess ? sess.idx : -1;
+  useEffect(() => { setChecks({}); setResult(""); }, [idx, injury]);
+  if (!sess) return h("section", {className: "card"}, h("h2", null, "Today's workout"), h("p", {className: "empty"}, "Every phase is done. Rest up before selection."));
+  const w = build(sess, P, injury);
+  const keys = w.secs.flatMap(([, items], si) => items.flatMap((it, ii) => it.sets.map((_, k) => `${si}-${ii}-${k}`)));
+  const n = keys.filter(k => checks[k]).length;
+  const isTest = sess.k === "bench" && !w.held;
+  const done = () => { onComplete(sess, w, checks, isTest ? parseClock(result) : NaN); setOpen(false); };
+  const tick = (id, v) => setChecks(c => ({...c, [id]: v}));
+  return h("section", {className: "card"},
+    h("h2", null, "Today's workout"),
+    injury && h("p", {className: "injury", role: "status"}, "Injury mode – turn off when pain-free."),
+    !open && h("div", {className: "gen"},
+      h("button", {className: "primary", onClick: () => setOpen(true)}, "Generate today's workout"),
+      h("p", {className: "hint"}, `Week ${sess.wk}, day ${sess.d}`)),
+    open && h("div", {className: "wo"},
+      h("div", {className: "wohead"}, h("h3", null, w.title), h("p", null, `Week ${sess.wk} · Day ${sess.d}${sess.deload ? " · Light week" : ""}`)),
+      w.why && h("p", {className: "why"}, w.why),
+      w.secs.map(([title, items, logged], si) => h("div", {className: "sec", key: si},
+        h("h4", null, title),
+        items.map((it, ii) => {
+          const groups = [];
+          it.sets.forEach((st, k) => { const g = groups[groups.length - 1]; if (g && g.lbl === st.lbl) g.ks.push(k); else groups.push({lbl: st.lbl, ks: [k]}); });
+          const allRx = groups.every(g => RX.test(g.lbl));
+          const meta = allRx ? (it.meta.includes("@ ") ? it.meta.split("@ ")[1] : /×/.test(it.meta) ? "" : it.meta) : it.meta;
+          let setNo = 0; const of = it.sets.length;
+          const box = k => { const id = `${si}-${ii}-${k}`, no = ++setNo;
+            return h("label", {key: k, className: "box" + (checks[id] ? " ok" : ""), htmlFor: "c" + id, title: `Set ${no} of ${of}`},
+              h("input", {type: "checkbox", id: "c" + id, "aria-label": `${it.ex}, set ${no} of ${of}`, checked: !!checks[id], onChange: e => tick(id, e.target.checked)})); };
+          const chip = (st, k) => { const id = `${si}-${ii}-${k}`;
+            return h("label", {key: k, className: "set" + (checks[id] ? " ok" : ""), htmlFor: "c" + id},
+              h("input", {type: "checkbox", id: "c" + id, checked: !!checks[id], onChange: e => tick(id, e.target.checked)}), st.lbl); };
+          return h("div", {className: "item", key: ii},
+            h("div", {className: "n"},
+              logged ? h("button", {className: "nm", onClick: () => onHistory(it.ex), title: `History for ${it.ex}`}, it.n) : h("span", {className: "nm"}, it.n),
+              meta && h("span", {className: "mt"}, meta)),
+            it.d && h("div", {className: "d"}, it.d),
+            allRx
+              ? h("div", {className: "rxs"}, groups.map((g, gi) => h("div", {className: "rx", key: gi}, h("b", null, `${g.ks.length} × ${g.lbl.replace(/ reps?$/, "")}`), h("div", {className: "boxes"}, g.ks.map(box)))))
+              : h("div", {className: "sets"}, it.sets.map(chip)));
+        }))),
+      isTest && h("div", {className: "result"},
+        h("label", {htmlFor: "result"}, "Your time ", h("span", {style: {fontWeight: 400, color: "var(--soft)"}}, "h:mm:ss or mm:ss")),
+        h("input", {id: "result", inputMode: "numeric", placeholder: sess.b === "cap" ? "58:30" : "6:45:00", value: result, onChange: e => setResult(e.target.value)})),
+      h("div", {className: "foot"},
+        h("p", null, `${n} of ${keys.length} checked`),
+        h("button", {className: "primary go", onClick: done}, "Complete session"))));
+}
+
+function Progress({a, list, done, sess}){
+  const total = list.length, pct = Math.min(100, done / total * 100);
+  const today = todayD(), end = a.target || addWeeks(a.start, a.planWeeks);
+  const span = Math.max(1, end - a.start), tpos = Math.max(0, Math.min(100, (today - a.start) / span * 100));
+  const toGo = Math.max(0, Math.floor((end - today) / 864e5 / 7));
+  const cur = sess || list[list.length - 1], B = BLOCKS[a.plan[cur.bi].k];
+  const after20 = cur.block === "out" && cur.tw === 18;
+  const calWeek = Math.floor((today - a.start) / 864e5 / 7) + 1, diff = calWeek - cur.wk;
+  return h("section", {className: "card"},
+    h("h2", null, "Progress"),
+    h("div", {className: "now"}, h("h3", null, `Week ${cur.wk} of ${a.planWeeks}`), h("div", {className: "to"}, toGo === 1 ? "1 week to SFAS" : `${toGo} weeks to SFAS`)),
+    h("p", {className: "phase"}, h("b", null, `Phase ${B.n}: ${B.phase}`), ` – ${B.what}`),
+    h("div", {className: "bar", role: "progressbar", "aria-valuenow": Math.round(pct), "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": "Progress to SFAS"},
+      h("i", {style: {width: pct + "%"}}), h("em", {style: {left: tpos + "%"}, title: "Today"})),
+    h("div", {className: "ends"}, h("span", null, `Start ${short(ymd(a.start))}`), h("span", null, `${Math.round(pct)}% done`), h("span", null, `SFAS ${short(ymd(end))}`)),
+    h("p", {className: "cal"}, diff > 0 ? `The black mark is today: you're ${diff} week${diff === 1 ? "" : "s"} behind the calendar.` : diff < 0 ? `You're ${-diff} week${diff === -1 ? "" : "s"} ahead of the calendar.` : "Right on schedule."),
+    h("p", {className: "bench"}, h("b", null, after20 ? "This week: " : (B.label || "To finish this phase:") + " "), after20 ? "recover from the 20-mile ruck. Easy sessions only." : B.bench + "."));
+}
+
+function Log({sessions, exercises, onHistory}){
+  const recent = [...sessions].sort((x, y) => (y.completedAt || "").localeCompare(x.completedAt || "")).slice(0, 10);
+  return h("section", {className: "card log"},
+    h("h2", null, "Log"),
+    recent.length ? h("ol", null, recent.map(e => h("li", {key: e.id}, h("time", null, short(e.date)), h("span", null, `${e.title} · week ${e.week}`))))
+      : h("p", {className: "empty"}, "Completed sessions show up here."),
+    exercises.length > 0 && h(React.Fragment, null,
+      h("h3", null, "Exercise history"),
+      h("div", {className: "exs"}, exercises.map(x => h("button", {key: x, onClick: () => onHistory(x)}, x)))));
+}
+
+/* History: one exercise's sets over time, with a line of its best value per session. */
+function metricFor(ex, sets){
+  if (sets.some(s => s.weight)) return {label: "Top weight", unit: "lb", pick: ss => Math.max(...ss.map(s => s.weight || 0)), fmt: v => `${v} lb`, better: "max"};
+  if (/^Benchmark/.test(ex) && sets.some(s => s.time)) return {label: "Best time", unit: "", pick: ss => Math.min(...ss.filter(s => s.time).map(s => s.time)), fmt: fmtSec, better: "min"};
+  if (sets.some(s => s.reps)) return {label: "Most reps in a set", unit: "reps", pick: ss => Math.max(...ss.map(s => s.reps || 0)), fmt: v => `${v} reps`, better: "max"};
+  if (sets.some(s => s.distance)) return {label: "Longest", unit: "mi", pick: ss => +ss.reduce((a, s) => a + (s.distance || 0), 0).toFixed(1), fmt: v => `${v} mi`, better: "max"};
+  return {label: "Longest", unit: "min", pick: ss => Math.round(ss.reduce((a, s) => a + (s.time || 0), 0) / 60), fmt: v => `${v} min`, better: "max"};
+}
+function setText(ss){
+  const groups = []; ss.forEach(s => {
+    const l = s.reps && s.weight ? `${s.reps} @ ${s.weight} lb` : s.reps ? `${s.reps}` : s.distance && s.weight ? `${+s.distance.toFixed(2)} mi @ ${s.weight} lb` : s.distance ? `${+s.distance.toFixed(2)} mi` : s.time ? fmtSec(s.time) : "done";
+    const g = groups[groups.length - 1]; if (g && g.l === l) g.n++; else groups.push({l, n: 1}); });
+  return groups.map(g => g.n > 1 ? `${g.n} × ${g.l}` : g.l).join(", ");
+}
+function Chart({pts, m}){
+  const ref = useRef(null), [W, setW] = useState(0);
+  useEffect(() => { const el = ref.current; if (!el) return; const ro = new ResizeObserver(() => setW(el.clientWidth)); ro.observe(el); return () => ro.disconnect(); }, []);
+  const H = 200, L = 8, R = 8, T = 22, B = 26;
+  let body = null;
+  if (W > 0 && pts.length){
+    const vs = pts.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs), padv = (hi - lo) * .15 || Math.max(1, hi * .1);
+    const y0 = lo - padv, y1 = hi + padv, n = pts.length;
+    const x = i => n === 1 ? W / 2 : L + i * (W - L - R) / (n - 1), y = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+    const d = pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
+    const bestI = vs.indexOf(m.better === "min" ? Math.min(...vs) : Math.max(...vs)), last = n - 1;
+    body = h("svg", {viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${m.label} over ${n} sessions`},
+      h("line", {x1: 0, x2: W, y1: H - B + 6, y2: H - B + 6, stroke: "var(--line)"}),
+      n > 1 && h("path", {d, fill: "none", stroke: "var(--acc)", strokeWidth: 2.5, strokeLinejoin: "round"}),
+      pts.map((p, i) => h("circle", {key: i, cx: x(i), cy: y(p.v), r: i === last || i === bestI ? 5 : 3.5, fill: i === last ? "var(--acc)" : "var(--bg)", stroke: "var(--acc)", strokeWidth: 2})),
+      h("text", {x: Math.min(Math.max(x(bestI), 40), W - 40), y: y(vs[bestI]) - 10, textAnchor: "middle", style: {fill: "var(--ink)", fontWeight: 600}}, `Best ${m.fmt(vs[bestI])}`),
+      h("text", {x: 0, y: H - 4}, short(pts[0].date)),
+      n > 1 && h("text", {x: W, y: H - 4, textAnchor: "end"}, short(pts[last].date)));
+  }
+  return h("div", {className: "fig", ref}, body);
+}
+function History({ex, onClose}){
+  const [sets, setSets] = useState(null);
+  useEffect(() => { let live = true; Data.where("sets", "exercise", ex).then(r => { if (live) setSets(r.filter(s => s.done)); }).catch(() => live && setSets([])); return () => { live = false; }; }, [ex]);
+  useEffect(() => { const esc = e => e.key === "Escape" && onClose(); document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc); }, []);
+  let body;
+  if (!sets) body = h("p", {className: "empty"}, "Loading…");
+  else if (!sets.length) body = h("p", {className: "empty"}, "No completed sets yet. Tick sets and complete a session to start this history.");
+  else {
+    const bySess = new Map(); sets.forEach(s => { if (!bySess.has(s.sessionId)) bySess.set(s.sessionId, []); bySess.get(s.sessionId).push(s); });
+    const rows = [...bySess.values()].map(ss => ({date: ss[0].date, ss: ss.sort((a, b) => a.setNumber - b.setNumber)})).sort((a, b) => a.date.localeCompare(b.date));
+    const m = metricFor(ex, sets), pts = rows.map(r => ({date: r.date, v: m.pick(r.ss)})).filter(p => isFinite(p.v) && p.v > 0);
+    const vs = pts.map(p => p.v), best = vs.length ? (m.better === "min" ? Math.min(...vs) : Math.max(...vs)) : NaN;
+    body = h(React.Fragment, null,
+      h("div", {className: "kpi"},
+        h("div", null, h("b", null, vs.length ? m.fmt(vs[vs.length - 1]) : "–"), h("span", null, `Latest ${m.label.toLowerCase()}`)),
+        h("div", null, h("b", null, isFinite(best) ? m.fmt(best) : "–"), h("span", null, "Best")),
+        h("div", null, h("b", null, sets.length), h("span", null, "Sets logged"))),
+      pts.length > 0 && h(Chart, {pts, m}),
+      pts.length === 1 && h("p", {className: "sub"}, "The line fills in as you log more sessions."),
+      h("ol", {className: "hist"}, rows.slice().reverse().slice(0, 60).map((r, i) => h("li", {key: i}, h("time", null, short(r.date)), h("span", null, setText(r.ss))))));
+  }
+  return h("div", {className: "scrim", onClick: e => e.target === e.currentTarget && onClose()},
+    h("div", {className: "sheet", role: "dialog", "aria-modal": true, "aria-label": `${ex} history`},
+      h("header", null, h("h2", null, ex), h("button", {className: "x", "aria-label": "Close", onClick: onClose, autoFocus: true}, "×")),
+      h("p", {className: "sub"}, "Completed sets, newest first."), body));
+}
+
+/* One-time move from the old localStorage save to the record stores. */
+async function migrateOld(){
+  let old; try { old = JSON.parse(localStorage.getItem("astrea.sfas.v1") || "null"); } catch(e){ return; }
+  if (!old || !old.profile) return;
+  if (await Data.get("profile", "me")) return;
+  await Data.put("profile", {...old.profile, id: "me", injury: false});
+  const log = (old.log || []).slice().reverse();
+  await Data.put("sessions", log.map((e, i) => ({id: uid(), date: e.d, planIndex: i, title: e.t, kind: "imported", week: e.wk, day: null, counts: true, injury: false, completedAt: e.d + "T12:00:00"})));
+  try { localStorage.removeItem("astrea.sfas.v1"); } catch(e){}
+}
+
+function App(){
+  const [st, setSt] = useState({loaded: false, profile: null, sessions: [], exercises: [], banner: null, backend: ""});
+  const [editing, setEditing] = useState(false), [hist, setHist] = useState(null), [pending, setPending] = useState(null);
+  const reload = async banner => {
+    const [profile, sessions, exercises, meta, backend] = await Promise.all([Data.get("profile", "me"), Data.all("sessions"), Data.distinct("sets", "exercise"), Data.get("meta", "ui"), Data.backend()]);
+    setSt({loaded: true, profile: profile || null, sessions, exercises: exercises.sort(), banner: banner !== undefined ? banner : (meta && meta.banner) || null, backend});
+  };
+  useEffect(() => { migrateOld().catch(() => {}).then(() => reload()).catch(() => setSt(s => ({...s, loaded: true}))); }, []);
+  useEffect(() => { window.scrollTo(0, 0); }, [editing, !!st.profile]);
+  const setBanner = b => { setSt(s => ({...s, banner: b})); Data.put("meta", {id: "ui", banner: b}).catch(() => {}); };
+
+  if (!st.loaded) return h("p", {style: {padding: "40px 20px", color: "var(--soft)"}}, "Loading your training…");
+  const finish = async (profile, banner) => {
+    await Data.put("profile", {...(st.profile || {}), ...profile, id: "me", injury: st.profile ? !!st.profile.injury : false});
+    await Data.put("meta", {id: "ui", banner}); setEditing(false); reload(banner);
+  };
+  if (!st.profile || editing) return h(Onboarding, {initial: st.profile || {}, onDone: finish, onCancel: st.profile ? () => setEditing(false) : null});
+
+  const P = st.profile, a = analyse(P), list = schedule(a.plan);
+  const done = st.sessions.filter(s => s.counts).length;
+  const sess = done < list.length ? {...list[done], idx: done} : null;
+  const injury = !!P.injury;
+
+  const complete = async (s, w, checks, testTime) => {
+    const date = ymd(new Date()), id = uid();
+    const rec = {id, date, planIndex: s.idx, title: w.title, kind: s.k, week: s.wk, day: s.d, counts: !w.held, injury, completedAt: new Date().toISOString()};
+    const sets = [];
+    w.secs.forEach(([, items, logged], si) => { if (!logged) return; items.forEach((it, ii) => it.sets.forEach((x, k) => {
+      const ok = !!checks[`${si}-${ii}-${k}`];
+      sets.push({id: uid(), date, sessionId: id, exercise: it.ex, setNumber: k + 1, reps: x.reps ?? null, weight: x.weight ?? null,
+        distance: x.distance ?? null, time: s.k === "bench" && isFinite(testTime) && testTime > 0 ? testTime : (x.time ?? null), done: ok});
+    })); });
+    await Data.put("sessions", rec); if (sets.length) await Data.put("sets", sets);
+    if (s.k === "bench" && !w.held){
+      const lim = {cap: 3600, vel: 8 * 3600, out: null}[s.b];
+      await Data.put("tests", {id: uid(), date, sessionId: id, type: s.b, label: w.title, time: isFinite(testTime) && testTime > 0 ? testTime : null,
+        distance: s.b === "cap" ? 6 : 20, weight: s.b === "out" ? 50 : null, passed: lim && isFinite(testTime) && testTime > 0 ? testTime <= lim : null});
+    }
+    reload();
+  };
+  const doExport = async () => {
+    try { const data = await Data.exportAll(); const res = await saveFile(`astrea-backup-${ymd(new Date())}.json`, JSON.stringify(data, null, 1));
+      setBanner(res === "saved" ? {kind: "ok", text: `Backup saved: ${data.sessions.length} sessions, ${data.sets.length} sets.`} : res === "declined" ? null : {kind: "bad", text: "Couldn't save the backup here. Try again from a browser."}); }
+    catch(e){ setBanner({kind: "bad", text: "Couldn't read your data to export it."}); }
+  };
+  const importFile = f => { const r = new FileReader();
+    r.onload = () => { let obj; try { obj = JSON.parse(r.result); } catch(e){ return setBanner({kind: "bad", text: "That file isn't valid JSON."}); }
+      const err = Data.check(obj); if (err) return setBanner({kind: "bad", text: err}); setPending(obj); };
+    r.onerror = () => setBanner({kind: "bad", text: "Couldn't read that file."}); r.readAsText(f); };
+  const confirmImport = async () => { const obj = pending; setPending(null);
+    try { await Data.importAll(obj); reload({kind: "ok", text: `Backup restored: ${(obj.sessions || []).length} sessions, ${(obj.sets || []).length} sets.`}); }
+    catch(e){ setBanner({kind: "bad", text: "Import failed; your data wasn't changed."}); } };
+  const setInjury = async on => { const p = {...P, injury: on}; await Data.put("profile", p); setSt(s => ({...s, profile: p})); };
+
+  return h("div", {className: "app"},
+    h("header", {className: "top"}, h("div", {className: "brand"}, "Astrea", h("b", null, ".")),
+      h("div", {className: "topr"}, injury && h("span", {className: "pill"}, "Injury mode"),
+        h(Menu, {injury, onInjury: setInjury, onExport: doExport, onImportFile: importFile, onEdit: () => setEditing(true),
+          onReset: async () => { await Data.clear(); setHist(null); reload(null); }}))),
+    pending && h("div", {className: "banner bad", role: "alertdialog", "aria-label": "Confirm import"},
+      h("p", null, `Replace all your data with the backup from ${pending.exportedAt ? nice(new Date(pending.exportedAt)) : "this file"}? This can't be undone.`),
+      h("div", {className: "acts"}, h("button", {className: "mini", onClick: () => setPending(null)}, "Cancel"), h("button", {className: "mini do", onClick: confirmImport}, "Replace"))),
+    !pending && st.banner && h("div", {className: "banner" + (st.banner.kind === "warn" ? " warn" : st.banner.kind === "bad" ? " bad" : ""), role: "status"},
+      h("p", null, st.banner.text), h("button", {className: "x", "aria-label": "Dismiss", onClick: () => setBanner(null)}, "×")),
+    h(Workout, {sess, P, injury, onComplete: complete, onHistory: setHist}),
+    h(Progress, {a, list, done, sess}),
+    h(Log, {sessions: st.sessions, exercises: st.exercises, onHistory: setHist}),
+    h("p", {className: "note"}, `Saved on this device${st.backend === "memory" ? " for this visit only (this browser blocks storage), so export a backup" : ""}. Export a backup from the settings menu now and then. Check with a physician before starting hard training.`),
+    hist && h(History, {ex: hist, onClose: () => setHist(null)}));
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(h(App));
+}
+</script>
+</body>
+</html>
