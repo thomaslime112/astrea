@@ -60,7 +60,11 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .fields.three{grid-template-columns:repeat(3,minmax(0,1fr))}
 .fl label{display:block;font-weight:600;margin-bottom:6px}
-.big input{font:800 34px/1 "Barlow Condensed",sans-serif;min-height:68px;padding:10px 14px;font-variant-numeric:tabular-nums}
+.big input{font:800 34px/1.2 "Barlow Condensed",sans-serif;min-height:68px;padding:10px 14px;font-variant-numeric:tabular-nums}
+.big input[type=date]{-webkit-appearance:none;appearance:none;display:block;width:100%;height:68px;font-size:28px;text-align:left;padding:0 14px}
+.big input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0;line-height:68px}
+.oberr{color:var(--r);font-size:15px;margin:10px 0 0;overflow-wrap:anywhere}
+#toast{position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:30;background:var(--r);color:#fff;border-radius:12px;padding:12px 14px;font-weight:600;font-size:15px}
 .unit{position:relative}
 .unit span{position:absolute;right:14px;top:50%;transform:translateY(-50%);color:var(--soft);pointer-events:none;font-weight:600}
 .unit input{padding-right:96px;-moz-appearance:textfield;appearance:textfield}
@@ -203,19 +207,28 @@ const IDB = (() => {
   const NAME = "astrea", VERSION = 1;
   let dbP = null, mem = null;
   const memInit = () => { mem = {}; Object.keys(SCHEMA).forEach(s => mem[s] = new Map()); return null; };
-  const open = () => dbP || (dbP = new Promise((res, rej) => {
+  const openOnce = () => new Promise((res, rej) => {
     let r; try { r = indexedDB.open(NAME, VERSION); } catch(e){ return rej(e); }
+    const hang = setTimeout(() => rej(new Error("open timed out")), 4000);   // Safari's first open can hang without answering
     r.onupgradeneeded = () => { const db = r.result;
       Object.entries(SCHEMA).forEach(([s, idx]) => { if (!db.objectStoreNames.contains(s)){ const os = db.createObjectStore(s, {keyPath: "id"}); idx.forEach(i => os.createIndex(i, i)); } }); };
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error("blocked"));
-  }).catch(memInit));
+    r.onsuccess = () => { clearTimeout(hang); const db = r.result;
+      db.onclose = () => { if (!mem) dbP = null; };                         // Safari closed it (app switched away): reopen on next use
+      db.onversionchange = () => { db.close(); if (!mem) dbP = null; };
+      res(db); };
+    r.onerror = () => { clearTimeout(hang); rej(r.error); }; r.onblocked = () => { clearTimeout(hang); rej(new Error("blocked")); };
+  });
+  /* Two tries; if storage still won't open, this visit runs from memory (the page says so). */
+  const open = () => dbP || (dbP = openOnce().catch(() => openOnce()).catch(memInit));
   const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-  const tx = async (stores, mode, fn) => {
+  const run = async (stores, mode, fn) => {
     const db = await open(); if (!db) return fn(null);
     const t = db.transaction(stores, mode);
     const done = new Promise((res, rej) => { t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
     const out = await fn(t); await done; return out;
   };
+  /* A lost connection ("Connection to Indexed Database server lost", InvalidStateError) gets one fresh reopen. */
+  const tx = (stores, mode, fn) => run(stores, mode, fn).catch(e => { if (mem) throw e; dbP = null; return run(stores, mode, fn); });
   return {
     backend: async () => (await open()) ? "indexeddb" : "memory",
     get: (s, id) => tx(s, "readonly", t => t ? req(t.objectStore(s).get(id)) : mem[s].get(id)),
@@ -259,6 +272,7 @@ const fmtSec = s => { if (!isFinite(s)) return "–"; s = Math.round(s); const h
 const parseClock = str => { const p = String(str || "").trim().split(":").map(Number); if (!p.length || p.some(n => !isFinite(n) || n < 0)) return NaN; return p.length === 3 ? p[0]*3600 + p[1]*60 + p[2] : p.length === 2 ? p[0]*60 + p[1] : NaN; };
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const parseYmd = s => { const [y, m, d] = String(s || "").split("-").map(Number); return y ? new Date(y, m - 1, d) : null; };
+const days = (a, b) => Math.round((b - a) / 864e5);   // whole days; rounding absorbs daylight-saving hours
 const addWeeks = (d, w) => { const x = new Date(d); x.setDate(x.getDate() + w * 7); return x; };
 const nice = d => d ? d.toLocaleDateString(undefined, {month: "short", day: "numeric", year: "numeric"}) : "–";
 const short = s => { const d = parseYmd(s); return d ? d.toLocaleDateString(undefined, {month: "short", day: "numeric"}) : "–"; };
@@ -289,7 +303,7 @@ function analyse(p){
   const floor = {cap: BLOCKS.cap.min, vel: BLOCKS.vel.min, out: ruckOk ? BLOCKS.out.min : len.out};
   const FIXED = BLOCKS.rest.full + BLOCKS.taper.full;
   const start = parseYmd(p.start) || todayD(), target = parseYmd(p.target);
-  const avail = target ? Math.floor((target - start) / 864e5 / 7) : NaN;
+  const avail = target ? Math.floor(days(start, target) / 7) : NaN;
   const w = {...len};
   const need = w.cap + w.vel + w.out + FIXED, minNeed = floor.cap + floor.vel + floor.out + FIXED;
   const toTwo = mins => fmtMin(mins / Math.pow(3, 1.06));
@@ -540,8 +554,14 @@ function Num({id, label, unit, value, onChange, max}){
   return h("div", {className: "fl big"}, h("label", {htmlFor: id}, label),
     h("div", {className: "unit"}, h("input", {id, type: "number", inputMode: "decimal", min: 0, max, value, onChange: e => onChange(e.target.value)}), unit && h("span", null, unit)));
 }
-function Onboarding({initial, onDone, onCancel}){
+function Onboarding({initial, onDone: save, onCancel}){
   const [p, setP] = useState({...BLANK, ...initial});
+  const [busy, setBusy] = useState(false), [saveErr, setSaveErr] = useState("");
+  const onDone = async (prof, banner) => {
+    if (busy) return; setBusy(true); setSaveErr("");
+    try { await save(prof, banner); }
+    catch(e){ setBusy(false); setSaveErr(`Couldn't save your plan (${(e && (e.message || e.name)) || "storage error"}). Close the app fully, reopen it and try again.`); }
+  };
   const [step, setStep] = useState(0), [err, setErr] = useState("");
   const set = k => v => setP(x => ({...x, [k]: v}));
   const tmr = new Date(todayD()); tmr.setDate(tmr.getDate() + 1);
@@ -595,14 +615,16 @@ function Onboarding({initial, onDone, onCancel}){
             h("div", {className: "gap"},
               h("p", null, `From where you are today, the full plan takes ${a.need} weeks. You have ${a.avail} until ${nice(a.target)}.`),
               a.possible && a.req.length ? h(React.Fragment, null, h("p", null, "To fit it in, you'd need to be starting from:"), h("ul", null, a.req.map((t, i) => h("li", {key: i}, t))))
-                : h("p", null, `Even from a strong starting point this plan needs at least ${a.minNeed} weeks.`),
+                : h("p", null, `Even cut to the minimum, the plan needs ${a.minNeed} weeks from where you are now.`),
               h("p", null, `Training at the normal pace, you'd be ready by ${nice(a.realistic)}.`))),
           h("div", {className: "obnext stack"},
-            h("button", {className: "primary go", onClick: () => onDone({...base, target: ymd(a.realistic), keep: false}, {kind: "ok", text: `Date moved to ${nice(a.realistic)}. You're on track.`})}, `Move my date to ${nice(a.realistic)}`),
-            h("button", {className: "secondary", onClick: () => onDone({...base, keep: true}, {kind: "warn", text: a.possible ? "Compressed plan: you'll start later in each phase, so the early weeks are harder." : `Even compressed, the plan runs ${a.minNeed - a.avail} weeks past your date.`})}, "Keep my date and train harder")))
+            h("button", {className: "primary go", disabled: busy, onClick: () => onDone({...base, target: ymd(a.realistic), keep: false}, {kind: "ok", text: `Date moved to ${nice(a.realistic)}. You're on track.`})}, `Move my date to ${nice(a.realistic)}`),
+            h("button", {className: "secondary", disabled: busy, onClick: () => onDone({...base, keep: true}, {kind: "warn", text: a.possible ? "Compressed plan: you'll start later in each phase, so the early weeks are harder." : `Even compressed, the plan runs ${a.minNeed - a.avail} weeks past your date.`})}, "Keep my date and train harder"),
+            saveErr && h("p", {className: "oberr", role: "alert"}, saveErr)))
       : h(React.Fragment, null,
           h("div", {className: "obbody"}, steps[step].view(), h("p", {className: "err", role: "alert"}, err)),
-          h("div", {className: "obnext"}, h("button", {className: "primary", onClick: next}, step === steps.length - 1 ? "Build my plan" : "Next"))));
+          h("div", {className: "obnext"}, h("button", {className: "primary", disabled: busy, onClick: next}, step === steps.length - 1 ? "Build my plan" : "Next"),
+            saveErr && h("p", {className: "oberr", role: "alert"}, saveErr))));
 }
 
 /* ===== main app ===== */
@@ -687,10 +709,10 @@ function Progress({a, list, done, sess}){
   const total = list.length, pct = Math.min(100, done / total * 100);
   const today = todayD(), end = a.target || addWeeks(a.start, a.planWeeks);
   const span = Math.max(1, end - a.start), tpos = Math.max(0, Math.min(100, (today - a.start) / span * 100));
-  const toGo = Math.max(0, Math.floor((end - today) / 864e5 / 7));
+  const toGo = Math.max(0, Math.floor(days(today, end) / 7));
   const cur = sess || list[list.length - 1], B = BLOCKS[a.plan[cur.bi].k];
   const after20 = cur.block === "out" && cur.tw === 18;
-  const calWeek = Math.floor((today - a.start) / 864e5 / 7) + 1, diff = calWeek - cur.wk;
+  const calWeek = Math.floor(days(a.start, today) / 7) + 1, diff = calWeek - cur.wk;
   return h("section", {className: "card"},
     h("h2", null, "Progress"),
     h("div", {className: "now"}, h("h3", null, `Week ${cur.wk} of ${a.planWeeks}`), h("div", {className: "to"}, toGo === 1 ? "1 week to SFAS" : `${toGo} weeks to SFAS`)),
@@ -857,7 +879,22 @@ function App(){
     hist && h(History, {ex: hist, onClose: () => setHist(null)}));
 }
 
-ReactDOM.createRoot(document.getElementById("root")).render(h(App));
+class Guard extends React.Component {
+  constructor(p){ super(p); this.state = {err: null}; }
+  static getDerivedStateFromError(err){ return {err}; }
+  render(){
+    if (!this.state.err) return this.props.children;
+    return h("div", {className: "ob"}, h("div", {className: "obbody"},
+      h("h1", null, "Something went wrong"),
+      h("p", {className: "lead"}, "Your saved data is safe. Reload to carry on. If this keeps happening, send a screenshot of this screen."),
+      h("p", {className: "oberr"}, String(this.state.err && (this.state.err.stack || this.state.err.message) || this.state.err).slice(0, 400))),
+      h("div", {className: "obnext"}, h("button", {className: "primary", onClick: () => location.reload()}, "Reload")));
+  }
+}
+ReactDOM.createRoot(document.getElementById("root")).render(h(Guard, null, h(App)));
+
+window.addEventListener("unhandledrejection", e => { const m = document.getElementById("toast") || Object.assign(document.body.appendChild(document.createElement("div")), {id: "toast", role: "alert"});
+  m.textContent = "Couldn't save that: " + ((e.reason && (e.reason.message || e.reason.name)) || "storage error") + ". Close and reopen the app, then try again."; m.hidden = false; setTimeout(() => m.hidden = true, 8000); });
 
 /* Offline cache: only on its own site (not inside an embedding frame). */
 if ("serviceWorker" in navigator && window.top === window && (location.protocol === "https:" || location.hostname === "localhost"))
