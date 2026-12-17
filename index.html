@@ -191,7 +191,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 <script>
 {
 const h = React.createElement, {useState, useEffect, useRef} = React;
-const APP_VERSION = "1.4";   // shown in onboarding and the settings menu; bump with every release
+const APP_VERSION = "1.5";   // shown in onboarding and the settings menu; bump with every release
 
 /* =====================================================================
    DATA LAYER. The UI only calls Data.*; swap IDB for a Supabase backend
@@ -460,17 +460,39 @@ function build(s, P, injury){
   const maxPU = Math.max(1, +P.pullups || 0), maxPush = Math.max(1, +P.pushups || 0);
   const pace = twoMile(P) / 2;
   const easyCardio = injury ? "Easy bike or row" : "Walk, then easy jog";
+  /* Named stretches and mobility drills. "Each side" items get a Left and a Right box. */
+  const SIDES = [S("Left"), S("Right")];
+  const X = {
+    couch: item("Couch stretch (hip flexor + quad)", "30 s each side", "Back knee on the floor, shin up a wall or bench. Squeeze that glute and keep your chest tall; you should feel the front of the hip.", SIDES),
+    kneelHip: item("Kneeling hip-flexor stretch", "30 s each side", "One knee down, other foot forward. Tuck your hips under and shift forward until the front of the back hip stretches.", SIDES),
+    ham: item("Hamstring stretch", "30 s each leg", "Heel on a low step, leg straight. Hinge forward at the hips with a flat back; don't round to reach.", SIDES),
+    quad: item("Standing quad stretch", "30 s each leg", "Pull your heel to your glute, knees together, hips pushed slightly forward.", SIDES),
+    calf: item("Wall calf stretch, straight knee", "30 s each leg", "Hands on a wall, back leg straight, heel down. Lean in until the calf stretches.", SIDES),
+    soleus: item("Wall calf stretch, bent knee", "30 s each leg", "Same as above but bend the back knee. Hits the lower calf and Achilles.", SIDES),
+    fig4: item("Figure-4 glute stretch", "30 s each side", "On your back, ankle across the other knee, pull that thigh toward you.", SIDES),
+    chest: item("Doorway chest stretch", "30 s each side", "Forearm on a door frame at shoulder height, step through until the chest opens.", SIDES),
+    lat: item("Lat stretch", "30 s each side", "Hold a rack or door frame at hip height, sit your hips back and let that side of your back lengthen.", SIDES),
+    child: item("Child's pose", "45 s", "Knees wide, sit back on your heels, arms long in front. Breathe into your lower back."),
+    legSwing: item("Leg swings", "10 each way, each leg", "Front-to-back, then side-to-side. Hold something for balance.", SIDES),
+    wgs: item("World's greatest stretch", "5 each side", "Long lunge, hand inside the front foot, rotate that arm to the ceiling, then straighten the front leg.", SIDES),
+    catcow: item("Cat-cow", "8 slow reps", "On hands and knees, round then arch your back."),
+    pullApart: item("Band pull-aparts", "15 reps", "Straight arms, squeeze your shoulder blades. A towel works if you have no band."),
+    ankles: item("Ankle circles", "10 each way, each ankle", "", SIDES),
+    hips: item("Hip circles", "10 each way", "Hands on hips, big slow circles."),
+    calfRaise: item("Calf raises", "15 reps", "Slow up, slow down.")
+  };
   const W = {
-    lift: [item("Easy bike, row or jog", "5 min"), item("Mobility: leg swings, hip openers, band pull-aparts", "1 round", "About 10 reps of each")],
+    lift: [item("Easy bike, row or jog", "5 min"), X.legSwing, X.wgs, X.catcow, X.pullApart],
     run: [item(easyCardio, "10 min"), item("Drills: leg swings, high knees, A-skips", "2 rounds", "20 m each")],
     fast: [item(injury ? "Easy bike or row" : "Easy jog", "10–15 min"), item("Drills + strides", "4 × 20 s", "Build to fast, not a sprint", nSets(4, i => S(`Stride ${i + 1}`)))],
-    ruck: [item("Walk without the ruck", "5 min"), item("Hip and ankle circles, calf raises", "3 min"), item("Kit check: boots laced, socks smooth, straps snug", "1 check")],
+    ruck: [item("Walk without the ruck", "5 min"), X.ankles, X.hips, X.calfRaise, X.legSwing, item("Kit check: boots laced, socks smooth, straps snug", "1 check")],
     se: [item(injury ? "Easy bike" : "Easy jog or jumping jacks", "5 min"), item("One easy round of the circuit", "half reps")]
   };
   const C = {
-    lift: [item("Walk", "5 min"), item("Stretch hips, hamstrings, chest, lats", "5 min")],
-    run: [item("Walk", "5 min"), item("Stretch calves, quads, hip flexors", "5 min")],
-    ruck: [item("Feet: dry them, check for hot spots, tape as needed", "1 check"), item("Walk + stretch calves, hips, back", "5 min")]
+    lift: [item("Walk", "5 min"), X.couch, X.ham, X.chest, X.lat],
+    run: [item("Walk", "5 min"), X.calf, X.soleus, X.quad, X.kneelHip, X.ham],
+    ruck: [item("Feet: dry them, check for hot spots, tape as needed", "1 check"), item("Walk without the ruck", "5 min"), X.calf, X.kneelHip, X.fig4, X.ham, X.child],
+    bike: [item("Easy spin", "5 min"), X.kneelHip, X.quad, X.ham, X.fig4]
   };
   let title, why = "", warm = W.run, main = [], extra = [], cool = C.run, mainT = "Main work", extraT = "Accessories", held = false;
   const pullups = pct => { const pu = Math.max(1, Math.round(maxPU * pct)); return {pu, k: 4}; };
@@ -569,7 +591,7 @@ function build(s, P, injury){
     const orig = title;
     const mins = {lss: () => mid(s.min[0], s.min[1]), lssMi: () => s.mi * 10, lr: () => Math.min(150, s.mi * 11), fk: () => 50,
                   sruck: () => Math.min(120, s.mi * 15), ruck: () => Math.min(150, s.mi * 15), bench: () => 45}[s.k];
-    warm = [item("Easy bike or row", "5 min")]; cool = [item("Easy spin + stretch", "5 min")]; extra = [];
+    warm = [item("Easy bike or row", "5 min")]; cool = C.bike; extra = [];
     if (s.k === "r800" || s.k === "mr"){
       const k = mid(s.reps[0], s.reps[1]), on = s.k === "r800" ? 3 : 6;
       title = "Low-impact intervals"; mainT = "Intervals";
