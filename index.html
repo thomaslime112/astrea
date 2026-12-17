@@ -136,6 +136,23 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 .box{width:40px;height:40px;border:1.5px solid var(--line);border-radius:8px;display:grid;place-items:center;cursor:pointer}
 .box input{width:20px;height:20px;min-height:0;margin:0;padding:0;accent-color:var(--acc);cursor:pointer}
 .box.ok{background:var(--accbg);border-color:var(--acc)}
+.sleep{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;padding:10px 12px;margin:0 0 12px;border-radius:10px;background:var(--panel)}
+.sleep b{font:800 26px/1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}
+.sleep .q{font-weight:600;margin-left:6px}
+.sleep .q.good{color:var(--g)}.sleep .q.fair{color:var(--a)}.sleep .q.poor{color:var(--r)}
+.sleep small{display:block;color:var(--soft);font-size:13px}
+.sleep form{display:flex;gap:8px;align-items:center}
+.sleep input{width:84px;min-height:44px;padding:8px 10px;font-variant-numeric:tabular-nums}
+.sleep button{font:600 15px Barlow,sans-serif;border-radius:999px;padding:8px 14px;min-height:44px;cursor:pointer;border:1px solid var(--line);background:var(--bg)}
+.sleep button.go{background:var(--acc);border-color:var(--acc);color:#fff}
+.sleepnote{margin:10px 0 0;font-size:15px;font-weight:600;border-radius:8px;padding:10px 12px;background:var(--panel)}
+.sleepnote.fair{background:color-mix(in srgb,var(--a) 12%,var(--bg))}.sleepnote.poor{background:color-mix(in srgb,var(--r) 10%,var(--bg))}
+.gform{display:grid;gap:12px;margin-top:8px}
+.gform label{font-weight:600;display:block;margin-bottom:4px}
+.gform .row{display:flex;gap:8px;flex-wrap:wrap}
+.gform code{font-size:14px;background:var(--panel);padding:2px 6px;border-radius:6px;overflow-wrap:anywhere}
+.gform ol{margin:0;padding-left:20px;font-size:15px}.gform ol li{margin-bottom:6px}
+.gstat{font-size:15px;margin:0}
 .result{margin-top:12px}
 .result label{display:block;font-weight:600;margin-bottom:6px}
 .result input{max-width:220px;font-variant-numeric:tabular-nums}
@@ -191,7 +208,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 <script>
 {
 const h = React.createElement, {useState, useEffect, useRef} = React;
-const APP_VERSION = "1.5";   // shown in onboarding and the settings menu; bump with every release
+const APP_VERSION = "1.6";   // shown in onboarding and the settings menu; bump with every release
 
 /* =====================================================================
    DATA LAYER. The UI only calls Data.*; swap IDB for a Supabase backend
@@ -203,11 +220,12 @@ const SCHEMA = {
   sessions: ["date"],                         // {id, date, planIndex, title, kind, week, day, counts, injury, completedAt}
   sets:     ["exercise", "sessionId", "date"],// {id, date, sessionId, exercise, setNumber, reps, weight, distance, time, done}
   tests:    ["date", "type"],                 // {id, date, sessionId, type, label, time, distance, weight, passed}
-  meta:     []                                // {id:"ui", banner}
+  meta:     [],                               // {id:"ui", banner}, {id:"garmin", url, code}
+  sleep:    ["date"]                          // {id: date, date, score 0-100, qualifier, sleepSeconds, source: "garmin"|"typed"}
 };
 /* Backend 1: IndexedDB (big, fast, preferred). */
 const IDB = (() => {
-  const NAME = "astrea", VERSION = 1;
+  const NAME = "astrea", VERSION = 2;   // v2 adds the sleep store; upgrades only add, never remove
   let dbP = null;
   const openOnce = () => new Promise((res, rej) => {
     let r; try { r = indexedDB.open(NAME, VERSION); } catch(e){ return rej(e); }
@@ -308,6 +326,19 @@ async function saveFile(filename, text){
     a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); return "saved"; }
   catch(e){ return "failed"; }
 }
+
+/* ===== Garmin sleep (through the user's own relay; Garmin blocks direct calls from web pages) ===== */
+async function fetchGarminSleep(cfg, date){
+  if (!cfg || !cfg.url || !cfg.code) throw new Error("not connected");
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10000);
+  try {
+    const r = await fetch(`${cfg.url.replace(/\/+$/, "")}/sleep?date=${date}`, {headers: {"x-astrea-key": cfg.code}, signal: ctl.signal, cache: "no-store"});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `relay answered ${r.status}`);
+    return j;   // {date, score, qualifier, sleepSeconds}
+  } finally { clearTimeout(t); }
+}
+const randomCode = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), b => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
 
 /* ===== helpers ===== */
 const pad = n => String(n).padStart(2, "0");
@@ -450,9 +481,24 @@ const DONE = o => [S("Done", o)];
 const item = (n, meta, d, sets, ex) => ({n, ex: ex || n, meta, d, sets: sets || DONE()});
 const nSets = (k, f) => Array.from({length: k}, (_, i) => typeof f === "function" ? f(i) : f);
 const RX = /^[\d–]+( reps?| heavier| m| s)?( @ .+)?$/;      // a set written as reps (and load): grouped as "sets × reps @ load"
+/* Sleep score bands follow Garmin's own labels. */
+const sleepBand = sc => sc == null || !isFinite(sc) ? null : sc >= 80 ? "good" : sc >= 60 ? "fair" : "poor";
+const BAND_LABEL = {good: "Good", fair: "Fair", poor: "Poor"};
+const HARD = new Set(["op", "ft", "se2", "se3", "tempo", "hill", "r800", "mr", "fk", "peggy"]);
+const LONG = new Set(["lr", "ruck", "sruck"]);
 const IMPACT = new Set(["lss", "lssMi", "tempo", "hill", "r800", "mr", "fk", "peggy", "lr", "sruck", "ruck", "bench"]);
 
-function build(s, P, injury){
+function build(s0, P, injury, sleep){
+  const band = sleepBand(sleep);
+  /* Fair sleep: hard sessions shrink a little. Poor sleep: long sessions shrink by a quarter. */
+  let s = s0;
+  if (band === "fair"){
+    if (s.k === "r800" || s.k === "mr") s = {...s, reps: s.reps.map(r => Math.max(2, r - 1))};
+    if (s.k === "tempo") s = {...s, mi: s.mi.map(m => Math.max(2, m - 1))};
+    if (s.k === "hill" || s.k === "peggy") s = {...s, min: s.min.map(m => Math.round(m * 0.8))};
+  }
+  if (band === "poor" && LONG.has(s.k) && !s.taper) s = {...s, mi: Math.max(2, Math.round(s.mi * 0.75))};
+  const swapped = band === "poor" && (HARD.has(s.k) || s.k === "bench");
   const rm = {squat: +P.squat || 0, bench: +P.bench || 0, dead: +P.dead || 0};
   const W8 = (lift, pct) => rm[lift] ? rnd5(rm[lift] * pct) : null;
   const L = (lift, pct) => rm[lift] ? `${W8(lift, pct)} lb` : `${Math.round(pct * 100)}%`;
@@ -537,7 +583,12 @@ function build(s, P, injury){
     secs: [["This week", [item("Easy walks", "30–45 min, most days", "Flat ground, no pack.", DONE({time: 40 * 60}), "Walk")], true],
            ["Recovery", [item("Sleep 8+ hours", "every night"), item("Eat well: carbs and protein at every meal", "all week"),
              item("Check shins, knees, feet", "end of week", "Anything still sore after 5 days, or sore to press on one spot? Get it looked at before rucking.")], false]]};
-  switch (s.k){
+  if (swapped){
+    title = "Easy recovery session"; mainT = injury ? "Cardio" : "Run"; held = true;
+    warm = injury ? [item("Easy bike or row", "5 min")] : [item("Walk", "3–5 min")]; cool = injury ? C.bike : C.run;
+    main = [injury ? item("Bike or row, easy (Zone 2)", "30 min", "Truly easy. You should feel better at the end than the start.", DONE({time: 1800}), "Bike or row")
+                   : item("Easy run (Zone 2)", "30 min", "Truly easy, walk breaks are fine. You should feel better at the end than the start.", DONE({time: 1800}), "Easy run")];
+  } else switch (s.k){
     case "op": opSession(); break;
     case "ft": ftSession(); break;
     case "se2": seSession([.5, .6, .7][s.w - 1], 4, `Muscular endurance circuit (${s.n === 1 ? "A" : "B"})`); break;
@@ -587,7 +638,7 @@ function build(s, P, injury){
   if (s.block === "taper" && !why) why = "Taper week: short and easy. The fitness is built; arrive rested, fed and with your kit sorted.";
   if (s.block === "hold" && !why) why = "Holding your fitness until the taper. Steady work, no new peaks.";
   /* Injury mode: running and impact work become low-impact cardio of similar length. */
-  if (injury && IMPACT.has(s.k)){
+  if (injury && IMPACT.has(s.k) && !swapped){
     const orig = title;
     const mins = {lss: () => mid(s.min[0], s.min[1]), lssMi: () => s.mi * 10, lr: () => Math.min(150, s.mi * 11), fk: () => 50,
                   sruck: () => Math.min(120, s.mi * 15), ruck: () => Math.min(150, s.mi * 15), bench: () => 45}[s.k];
@@ -608,10 +659,24 @@ function build(s, P, injury){
     }
     if (!held) why = `Replaces "${orig}".`;
   }
+  /* Fair sleep on a lifting or circuit day: drop the last set of each main exercise (never below 2 sets). */
+  if (band === "fair" && ["op", "ft", "se2", "se3"].includes(s.k)){
+    const trim = it => { if (it.sets.length < 3) return it; const sets = it.sets.slice(0, -1); return {...it, sets, meta: it.meta.replace(/^\d+ ×/, `${sets.length} ×`)}; };
+    main = main.map(trim); extra = extra.map(trim);
+  }
+  let sleepNote = "";
+  if (band){
+    const tag = `Sleep score ${Math.round(sleep)} (${BAND_LABEL[band].toLowerCase()})`;
+    if (band === "good") sleepNote = `${tag}: train as planned.`;
+    else if (band === "fair") sleepNote = HARD.has(s.k) ? `${tag}: hard work trimmed a little. Go by feel.` : `${tag}: session as planned, go by feel.`;
+    else if (swapped) sleepNote = `${tag}: today's ${s.k === "bench" ? "benchmark" : "hard session"} moves to tomorrow; do this easy session instead. Completing it won't move your plan forward.`;
+    else if (LONG.has(s.k) && !s.taper) sleepNote = `${tag}: distance cut by a quarter. Keep it easy.`;
+    else sleepNote = `${tag}: keep it easy today.`;
+  }
   const secs = [["Warm-up", warm, false], [mainT, main, true]];
   if (extra.length) secs.push([extraT, extra, true]);
   secs.push(["Cooldown", cool, false]);
-  return {title, why, secs, held};
+  return {title, why, secs, held, sleepNote, band};
 }
 
 /* ===== onboarding ===== */
@@ -696,7 +761,7 @@ function Onboarding({initial, onDone: save, onCancel}){
 }
 
 /* ===== main app ===== */
-function Menu({backend, injury, onInjury, onExport, onImportFile, onEdit, onReset}){
+function Menu({backend, injury, garmin, onGarmin, onInjury, onExport, onImportFile, onEdit, onReset}){
   const [open, setOpen] = useState(false), [confirm, setConfirm] = useState(false), ref = useRef(null), file = useRef(null);
   useEffect(() => {
     if (!open) return;
@@ -714,6 +779,7 @@ function Menu({backend, injury, onInjury, onExport, onImportFile, onEdit, onRese
     h("input", {ref: file, type: "file", accept: "application/json,.json", hidden: true, onChange: e => { const f = e.target.files[0]; e.target.value = ""; if (f) onImportFile(f); }}),
     open && h("div", {className: "menu", role: "menu"},
       h("button", {role: "menuitemcheckbox", "aria-checked": injury, onClick: () => onInjury(!injury)}, "Report injury / pain", h("span", {className: "sw" + (injury ? " on" : ""), "aria-hidden": true})),
+      h("button", {role: "menuitem", onClick: () => { shut(); onGarmin(); }}, "Garmin sleep sync", h("span", {className: "hint"}, garmin ? "On" : "Off")),
       h("hr"),
       h("button", {role: "menuitem", onClick: () => { shut(); onExport(); }}, "Export data"),
       h("button", {role: "menuitem", onClick: () => { shut(); file.current.click(); }}, "Import data"),
@@ -723,25 +789,70 @@ function Menu({backend, injury, onInjury, onExport, onImportFile, onEdit, onRese
       h("p", {className: "ver", style: {margin: "4px 12px 6px", textAlign: "left"}}, `Version ${APP_VERSION} · ${backend === "indexeddb" ? "main storage" : backend === "localstorage" ? "backup storage" : "no storage"}`)));
 }
 
-function Workout({sess, P, injury, onComplete, onHistory}){
+function SleepRow({rec, garmin, status, onSave}){
+  const [edit, setEdit] = useState(false), [val, setVal] = useState("");
+  const band = rec ? sleepBand(rec.score) : null;
+  const save = e => { e.preventDefault(); const v = Math.round(+val); if (val === "" || !(v >= 0 && v <= 100)) return; onSave(v); setEdit(false); setVal(""); };
+  if (rec && !edit) return h("div", {className: "sleep"},
+    h("div", null, h("small", null, "Last night's sleep"), h("b", null, rec.score), h("span", {className: "q " + band}, BAND_LABEL[band]),
+      h("small", null, rec.source === "garmin" ? "From Garmin" : "Typed in")),
+    h("button", {onClick: () => { setVal(String(rec.score)); setEdit(true); }}, "Change"));
+  return h("div", {className: "sleep"},
+    h("div", null, h("small", null, "Last night's sleep score"),
+      h("small", null, garmin ? (status || "Waiting for Garmin. Or type it in.") : "From the Garmin Connect app, 0–100")),
+    h("form", {onSubmit: save},
+      h("input", {type: "number", inputMode: "numeric", min: 0, max: 100, placeholder: "e.g. 78", "aria-label": "Sleep score", value: val, onChange: e => setVal(e.target.value)}),
+      h("button", {className: "go", type: "submit"}, "Save"),
+      edit && h("button", {type: "button", onClick: () => setEdit(false)}, "Cancel")));
+}
+
+function GarminSheet({cfg, onSave, onClose}){
+  const [url, setUrl] = useState(cfg ? cfg.url : ""), [code] = useState(cfg ? cfg.code : randomCode()), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
+  useEffect(() => { const esc = e => e.key === "Escape" && onClose(); document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc); }, []);
+  const test = async () => {
+    setBusy(true); setMsg("Checking…");
+    try { const j = await fetchGarminSleep({url, code}, ymd(new Date()));
+      setMsg(j.score != null ? `Connected. Last night's sleep score: ${j.score}.` : "Connected, but Garmin has no sleep score for last night yet. Sync your watch and check again later.");
+      onSave({url, code}, j); }
+    catch(e){ setMsg(`Couldn't reach Garmin: ${describe(e)}.`); }
+    setBusy(false);
+  };
+  const copy = () => { try { navigator.clipboard.writeText(code); setMsg("Access code copied."); } catch(e){ setMsg("Select the code and copy it by hand."); } };
+  return h("div", {className: "scrim", onClick: e => e.target === e.currentTarget && onClose()},
+    h("div", {className: "sheet", role: "dialog", "aria-modal": true, "aria-label": "Garmin sleep sync"},
+      h("header", null, h("h2", null, "Garmin sleep sync"), h("button", {className: "x", "aria-label": "Close", onClick: onClose}, "×")),
+      h("p", {className: "sub"}, "Astrea reads last night's sleep score from Garmin each morning. Garmin doesn't let web pages call it directly, so this goes through a small relay you set up once (free). ", h("a", {href: "https://github.com/thomaslime112/astrea/blob/main/garmin-relay/SETUP.md", target: "_blank", rel: "noopener"}, "Open the 10-minute setup guide"), "."),
+      h("div", {className: "gform"},
+        h("div", null, h("label", null, "1. Your access code"), h("div", {className: "row"}, h("code", null, code), h("button", {className: "secondary", style: {minHeight: 44, padding: "6px 14px"}, onClick: copy}, "Copy")),
+          h("p", {className: "hint", style: {marginTop: 6}}, "Put this in the relay as ASTREA_KEY. It stops anyone else reading your sleep.")),
+        h("div", null, h("label", {htmlFor: "relay"}, "2. Relay address"), h("input", {id: "relay", type: "url", inputMode: "url", placeholder: "https://astrea-garmin.you.workers.dev", value: url, onChange: e => setUrl(e.target.value.trim())})),
+        h("div", {className: "row"}, h("button", {className: "primary go", disabled: busy || !/^https:\/\//.test(url), onClick: test}, "Connect and test"),
+          cfg && h("button", {className: "secondary", onClick: () => { onSave(null); onClose(); }}, "Disconnect")),
+        msg && h("p", {className: "gstat", role: "status"}, msg))));
+}
+
+function Workout({sess, P, injury, sleep, garmin, sleepStatus, onSleep, onComplete, onHistory}){
   const [open, setOpen] = useState(false), [checks, setChecks] = useState({}), [result, setResult] = useState("");
   const idx = sess ? sess.idx : -1;
-  useEffect(() => { setChecks({}); setResult(""); }, [idx, injury]);
+  const score = sleep ? sleep.score : null;
+  useEffect(() => { setChecks({}); setResult(""); }, [idx, injury, score]);
   if (!sess) return h("section", {className: "card"}, h("h2", null, "Today's workout"), h("p", {className: "empty"}, "Every phase is done. Rest up before selection."));
-  const w = build(sess, P, injury);
+  const w = build(sess, P, injury, score);
   const keys = w.secs.flatMap(([, items], si) => items.flatMap((it, ii) => it.sets.map((_, k) => `${si}-${ii}-${k}`)));
   const n = keys.filter(k => checks[k]).length;
   const isTest = sess.k === "bench" && !w.held;
-  const done = () => { onComplete(sess, w, checks, isTest ? parseClock(result) : NaN); setOpen(false); };
+  const done = () => { onComplete(sess, w, checks, isTest ? parseClock(result) : NaN, score); setOpen(false); };
   const tick = (id, v) => setChecks(c => ({...c, [id]: v}));
   return h("section", {className: "card"},
     h("h2", null, "Today's workout"),
     injury && h("p", {className: "injury", role: "status"}, "Injury mode – turn off when pain-free."),
+    h(SleepRow, {rec: sleep, garmin, status: sleepStatus, onSave: onSleep}),
     !open && h("div", {className: "gen"},
       h("button", {className: "primary", onClick: () => setOpen(true)}, "Generate today's workout"),
       h("p", {className: "hint"}, `Week ${sess.wk}, day ${sess.d}`)),
     open && h("div", {className: "wo"},
       h("div", {className: "wohead"}, h("h3", null, w.title), h("p", null, `Week ${sess.wk} · Day ${sess.d}${sess.deload ? " · Light week" : ""}`)),
+      w.sleepNote && h("p", {className: "sleepnote " + (w.band || "")}, w.sleepNote),
       w.why && h("p", {className: "why"}, w.why),
       w.secs.map(([title, items, logged], si) => h("div", {className: "sec", key: si},
         h("h4", null, title),
@@ -797,7 +908,7 @@ function Log({sessions, exercises, onHistory}){
   const recent = [...sessions].sort((x, y) => (y.completedAt || "").localeCompare(x.completedAt || "")).slice(0, 10);
   return h("section", {className: "card log"},
     h("h2", null, "Log"),
-    recent.length ? h("ol", null, recent.map(e => h("li", {key: e.id}, h("time", null, short(e.date)), h("span", null, `${e.title} · week ${e.week}`))))
+    recent.length ? h("ol", null, recent.map(e => h("li", {key: e.id}, h("time", null, short(e.date)), h("span", null, `${e.title} · week ${e.week}${e.sleepScore != null ? ` · sleep ${e.sleepScore}` : ""}`))))
       : h("p", {className: "empty"}, "Completed sessions show up here."),
     exercises.length > 0 && h(React.Fragment, null,
       h("h3", null, "Exercise history"),
@@ -878,14 +989,30 @@ async function migrateOld(){
 }
 
 function App(){
-  const [st, setSt] = useState({loaded: false, profile: null, sessions: [], exercises: [], banner: null, backend: ""});
+  const [st, setSt] = useState({loaded: false, profile: null, sessions: [], exercises: [], banner: null, backend: "", sleep: null, garmin: null});
+  const [sleepStatus, setSleepStatus] = useState(""), [gOpen, setGOpen] = useState(false);
   const [editing, setEditing] = useState(false), [hist, setHist] = useState(null), [pending, setPending] = useState(null);
   const reload = async banner => {
-    const [profile, sessions, exercises, meta, backend] = await Promise.all([Data.get("profile", "me"), Data.all("sessions"), Data.distinct("sets", "exercise"), Data.get("meta", "ui"), Data.backend()]);
-    setSt({loaded: true, profile: profile || null, sessions, exercises: exercises.sort(), banner: banner !== undefined ? banner : (meta && meta.banner) || null, backend});
+    const [profile, sessions, exercises, meta, backend, sleep, garmin] = await Promise.all([Data.get("profile", "me"), Data.all("sessions"), Data.distinct("sets", "exercise"), Data.get("meta", "ui"), Data.backend(), Data.get("sleep", ymd(new Date())), Data.get("meta", "garmin")]);
+    setSt({loaded: true, profile: profile || null, sessions, exercises: exercises.sort(), banner: banner !== undefined ? banner : (meta && meta.banner) || null, backend, sleep: sleep || null, garmin: garmin && garmin.url ? garmin : null});
   };
   useEffect(() => { migrateOld().catch(() => {}).then(() => reload()).catch(() => setSt(s => ({...s, loaded: true}))); }, []);
   useEffect(() => { window.scrollTo(0, 0); }, [editing, !!st.profile]);
+  /* Sleep: typed in, or pulled from Garmin when the app opens or comes back to the front. */
+  const saveSleep = async rec => { await Data.put("sleep", rec); setSt(s => ({...s, sleep: rec})); };
+  const pullGarmin = async () => {
+    const today = ymd(new Date());
+    const [g, have] = await Promise.all([Data.get("meta", "garmin"), Data.get("sleep", today)]);
+    if (!g || !g.url || (have && have.score != null)) return;
+    setSleepStatus("Checking Garmin…");
+    try { const j = await fetchGarminSleep(g, today);
+      if (j.score != null){ await saveSleep({id: today, date: today, score: j.score, qualifier: j.qualifier || null, sleepSeconds: j.sleepSeconds ?? null, source: "garmin"}); setSleepStatus(""); }
+      else setSleepStatus("No Garmin sleep score yet. Sync your watch, or type it in."); }
+    catch(e){ setSleepStatus(`Couldn't reach Garmin (${describe(e)}). Type it in instead.`); }
+  };
+  useEffect(() => { if (!st.loaded || !st.garmin) return; pullGarmin().catch(() => {});
+    const vis = () => document.visibilityState === "visible" && pullGarmin().catch(() => {});
+    document.addEventListener("visibilitychange", vis); return () => document.removeEventListener("visibilitychange", vis); }, [st.loaded, !!st.garmin]);
   const setBanner = b => { setSt(s => ({...s, banner: b})); Data.put("meta", {id: "ui", banner: b}).catch(() => {}); };
 
   if (!st.loaded) return h("p", {style: {padding: "40px 20px", color: "var(--soft)"}}, "Loading your training…");
@@ -900,9 +1027,9 @@ function App(){
   const sess = done < list.length ? {...list[done], idx: done} : null;
   const injury = !!P.injury;
 
-  const complete = async (s, w, checks, testTime) => {
+  const complete = async (s, w, checks, testTime, sleepScore) => {
     const date = ymd(new Date()), id = uid();
-    const rec = {id, date, planIndex: s.idx, title: w.title, kind: s.k, week: s.wk, day: s.d, counts: !w.held, injury, completedAt: new Date().toISOString()};
+    const rec = {id, date, planIndex: s.idx, title: w.title, kind: s.k, week: s.wk, day: s.d, counts: !w.held, injury, sleepScore: sleepScore ?? null, completedAt: new Date().toISOString()};
     const sets = [];
     w.secs.forEach(([, items, logged], si) => { if (!logged) return; items.forEach((it, ii) => it.sets.forEach((x, k) => {
       const ok = !!checks[`${si}-${ii}-${k}`];
@@ -934,18 +1061,25 @@ function App(){
   return h("div", {className: "app"},
     h("header", {className: "top"}, h("div", {className: "brand"}, "Astrea", h("b", null, ".")),
       h("div", {className: "topr"}, injury && h("span", {className: "pill"}, "Injury mode"),
-        h(Menu, {backend: st.backend, injury, onInjury: setInjury, onExport: doExport, onImportFile: importFile, onEdit: () => setEditing(true),
+        h(Menu, {backend: st.backend, injury, garmin: !!st.garmin, onGarmin: () => setGOpen(true), onInjury: setInjury, onExport: doExport, onImportFile: importFile, onEdit: () => setEditing(true),
           onReset: async () => { await Data.clear(); setHist(null); reload(null); }}))),
     pending && h("div", {className: "banner bad", role: "alertdialog", "aria-label": "Confirm import"},
       h("p", null, `Replace all your data with the backup from ${pending.exportedAt ? nice(new Date(pending.exportedAt)) : "this file"}? This can't be undone.`),
       h("div", {className: "acts"}, h("button", {className: "mini", onClick: () => setPending(null)}, "Cancel"), h("button", {className: "mini do", onClick: confirmImport}, "Replace"))),
     !pending && st.banner && h("div", {className: "banner" + (st.banner.kind === "warn" ? " warn" : st.banner.kind === "bad" ? " bad" : ""), role: "status"},
       h("p", null, st.banner.text), h("button", {className: "x", "aria-label": "Dismiss", onClick: () => setBanner(null)}, "×")),
-    h(Workout, {sess, P, injury, onComplete: complete, onHistory: setHist}),
+    h(Workout, {sess, P, injury, sleep: st.sleep, garmin: !!st.garmin, sleepStatus, onComplete: complete, onHistory: setHist,
+      onSleep: v => { const today = ymd(new Date()); saveSleep({id: today, date: today, score: v, qualifier: null, sleepSeconds: null, source: "typed"}); }}),
     h(Progress, {a, list, done, sess}),
     h(Log, {sessions: st.sessions, exercises: st.exercises, onHistory: setHist}),
     h("p", {className: "note"}, `Saved on this device${st.backend === "memory" ? ` for this visit only: storage failed (${storeErr.trim()}), so export a backup` : ""}. Export a backup from the settings menu now and then. Check with a physician before starting hard training.`),
-    hist && h(History, {ex: hist, onClose: () => setHist(null)}));
+    hist && h(History, {ex: hist, onClose: () => setHist(null)}),
+    gOpen && h(GarminSheet, {cfg: st.garmin, onClose: () => setGOpen(false),
+      onSave: async (cfg, j) => {
+        if (!cfg){ await Data.remove("meta", "garmin"); setSt(s => ({...s, garmin: null})); return; }
+        await Data.put("meta", {id: "garmin", ...cfg}); setSt(s => ({...s, garmin: cfg}));
+        if (j && j.score != null){ const today = ymd(new Date()); await saveSleep({id: today, date: today, score: j.score, qualifier: j.qualifier || null, sleepSeconds: j.sleepSeconds ?? null, source: "garmin"}); }
+      }}));
 }
 
 class Guard extends React.Component {
