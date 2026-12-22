@@ -84,6 +84,12 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 .brand{font:800 24px/1 "Barlow Condensed",sans-serif}
 .brand b{color:var(--acc)}
 .topr{display:flex;align-items:center;gap:8px}
+.tabs{position:sticky;top:0;z-index:4;display:grid;grid-template-columns:repeat(3,1fr);background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:14px}
+.tabs button{position:relative;background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-1px;min-height:48px;padding:8px 4px;cursor:pointer;font:600 17px Barlow,sans-serif;color:var(--soft)}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-current=page]{color:var(--ink);border-bottom-color:var(--acc)}
+.tabs button:focus-visible{outline-offset:-3px}
+.tabs i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--r);margin-left:6px;vertical-align:middle}
 .pill{font:600 13px Barlow,sans-serif;padding:4px 10px;border-radius:999px;background:color-mix(in srgb,var(--a) 16%,var(--bg));color:var(--a);white-space:nowrap}
 .gear{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--bg);display:grid;place-items:center;cursor:pointer;color:var(--soft)}
 .gear:hover,.gear[aria-expanded=true]{color:var(--ink);border-color:var(--ink)}
@@ -156,7 +162,10 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 .opt{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}.opt b{font-size:17px}.opt p{margin:4px 0 8px;font-size:15px;color:var(--soft)}
 .chip{font:600 15px Barlow,sans-serif;border-radius:999px;padding:8px 14px;min-height:44px;cursor:pointer;border:1px solid var(--line);background:var(--panel)}
 .nudge{margin:0 0 14px}.nudge p{margin:0 0 10px;font-size:15px}.nudge b{display:block;font-size:17px;margin-bottom:4px}.nudge .row{display:flex;gap:8px;flex-wrap:wrap}.nudge button{font-size:17px;padding:10px 16px;min-height:46px;flex:1 1 auto}
-.tests{margin-top:16px}.tests h3{font-size:20px;margin:0 0 6px}.tests p{margin:0 0 4px;font-size:15px}.tests b.good{color:var(--g)}.tests b.poor{color:var(--r)}
+.test{padding:14px 0;border-top:1px solid var(--line)}.test:first-of-type{border-top:0;padding-top:0}
+.test .hd{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.test h3{font-size:22px;line-height:1.15}
+.test .q{font-weight:600;white-space:nowrap;color:var(--soft)}.test .q.good{color:var(--g)}.test .q.poor{color:var(--r)}
+.test p{margin:4px 0 0;font-size:15px;color:var(--soft)}
 .sleepnote.catchup{margin:0 0 12px;background:var(--accbg)}
 .gform{display:grid;gap:12px;margin-top:8px}
 .gform label{font-weight:600;display:block;margin-bottom:4px}
@@ -223,7 +232,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 <script>
 {
 const h = React.createElement, {useState, useEffect, useRef} = React;
-const APP_VERSION = "1.8";   // shown in onboarding and the settings menu; bump with every release
+const APP_VERSION = "1.9";   // shown in onboarding and the settings menu; bump with every release
 
 /* =====================================================================
    DATA LAYER. The UI only calls Data.*; swap IDB for a Supabase backend
@@ -1171,7 +1180,7 @@ function AdjustSheet({P, live, sessions, tests, onApply, onClose}){
 }
 const moveDateOnly = (P, target) => ({...P, target});
 
-function Progress({live, tests, sess, onAdjust}){
+function Progress({live, sess, onAdjust}){
   const {a} = live;
   const {list, idx, weeks, short: lack, calWeek} = live;
   const total = list.length, pct = Math.min(100, idx / total * 100);
@@ -1179,13 +1188,12 @@ function Progress({live, tests, sess, onAdjust}){
   const whole = Math.max(1, end - a.start), tpos = Math.max(0, Math.min(100, (today - a.start) / whole * 100));
   const toGo = Math.max(0, Math.floor(days(today, end) / 7));
   const cur = sess || list[list.length - 1], B = BLOCKS[cur.block];
-  const after20 = cur.block === "out" && cur.tw === 18, core = cur.block !== "hold" && cur.block !== "taper", diff = calWeek - cur.wk;
+  const core = cur.block !== "hold" && cur.block !== "taper", diff = calWeek - cur.wk;
   const wks = n => `${n} week${n === 1 ? "" : "s"}`;
   const cal = lack > 0 ? null
     : !core ? "Hard phases done, and on time for SFAS."
     : diff > 0 ? `You're ${wks(diff)} behind the calendar. Your plan's spare weeks cover it, so you're still on time for SFAS.`
     : diff < -1 ? `You're ${wks(-diff - 1)} ahead of the calendar.` : "Right on schedule.";
-  const latest = k => tests.filter(t => t.type === k).sort((x, y) => (y.date || "").localeCompare(x.date || ""))[0];
   return h("section", {className: "card"},
     h("h2", null, "Progress"),
     h("div", {className: "now"}, h("h3", null, `Week ${cur.wk} of ${Math.max(weeks, cur.wk)}`), h("div", {className: "to"}, toGo === 1 ? "1 week to SFAS" : `${toGo} weeks to SFAS`)),
@@ -1195,11 +1203,24 @@ function Progress({live, tests, sess, onAdjust}){
     h("div", {className: "ends"}, h("span", null, `Start ${short(ymd(a.start))}`), h("span", null, `${Math.round(pct)}% done`), h("span", null, `SFAS ${short(ymd(end))}`)),
     cal && h("p", {className: "cal"}, cal),
     lack > 0 && h("p", {className: "sleepnote poor", role: "status"}, `Not on track: you need ${wks(lack)} more than you have before SFAS. Don't double up to catch up. Protect the long run or ruck every week, or move your date.`),
-    h("button", {className: "secondary adj", onClick: onAdjust}, "Adjust plan"),
-    h("p", {className: "bench"}, h("b", null, after20 ? "This week: " : (B.label || "To finish this phase:") + " "), after20 ? "recover from the 20-mile ruck. Easy sessions only." : B.bench + "."),
-    h("div", {className: "tests"}, h("h3", null, "Am I ready?"),
-      Object.entries(TESTS).map(([k, label]) => { const t = latest(k), ok = t && t.passed;
-        return h("p", {key: k}, h("b", {className: "q " + (ok ? "good" : t ? "poor" : "")}, ok ? "Passed" : t ? (t.time ? "Missed" : "No result") : "To do"), ` ${label}${t && t.time ? ` (${fmtSec(t.time)})` : ""}`); })));
+    h("button", {className: "secondary adj", onClick: onAdjust}, "Adjust plan"));
+}
+
+/* The three benchmarks: what each one is, when it comes up, and how it went. */
+function Tests({live, tests, sess, missed, onAdjust}){
+  const {list, idx} = live, cur = sess || list[list.length - 1], B = BLOCKS[cur.block], after20 = cur.block === "out" && cur.tw === 18;
+  return h("section", {className: "card"},
+    h("h2", null, "Am I ready?"),
+    Object.entries(TESTS).map(([k, label]) => {
+      const tries = tests.filter(t => t.type === k).sort((x, y) => (y.date || "").localeCompare(x.date || "")), t = tries[0], ok = t && t.passed;
+      const next = !ok && list.find((s, i) => i >= idx && s.k === "bench" && s.b === k);
+      return h("div", {className: "test", key: k},
+        h("div", {className: "hd"}, h("h3", null, label), h("span", {className: "q " + (ok ? "good" : t ? "poor" : "")}, ok ? "Passed" : t ? (t.time ? "Missed" : "No result") : "To do")),
+        next && h("p", null, `${t ? "Retest" : "Planned"} in week ${next.wk}${next.wk === cur.wk ? ", this week" : ""}.`),
+        tries.map(x => h("p", {key: x.id}, `${nice(parseYmd(x.date))}: ${x.time ? fmtSec(x.time) + ", " : ""}${x.passed ? "passed" : x.time ? "missed" : "no result"}`)));
+    }),
+    missed && h("button", {className: "secondary adj", onClick: onAdjust}, "Adjust plan"),
+    h("p", {className: "bench"}, h("b", null, after20 ? "This week: " : (B.label || "To finish this phase:") + " "), after20 ? "recover from the 20-mile ruck. Easy sessions only." : B.bench + "."));
 }
 
 function Log({sessions, exercises, onHistory}){
@@ -1288,7 +1309,7 @@ async function migrateOld(){
 
 function App(){
   const [st, setSt] = useState({loaded: false, profile: null, sessions: [], exercises: [], tests: [], banner: null, backend: "", sleep: null, garmin: null, day: "", nudge: ""});
-  const [adjust, setAdjust] = useState(false);
+  const [adjust, setAdjust] = useState(false), [tab, setTab] = useState("workout");
   const [sleepStatus, setSleepStatus] = useState(""), [gOpen, setGOpen] = useState(false);
   const [editing, setEditing] = useState(false), [hist, setHist] = useState(null), [pending, setPending] = useState(null);
   const reload = async banner => {
@@ -1296,7 +1317,7 @@ function App(){
     setSt({loaded: true, profile: profile || null, sessions, tests, exercises: exercises.sort(), banner: banner !== undefined ? banner : (meta && meta.banner) || null, backend, sleep: sleep || null, garmin: garmin && garmin.url ? garmin : null, nudge: (nudge && nudge.key) || "", day: ymd(new Date())});
   };
   useEffect(() => { migrateOld().catch(() => {}).then(() => reload()).catch(() => setSt(s => ({...s, loaded: true}))); }, []);
-  useEffect(() => { window.scrollTo(0, 0); }, [editing, !!st.profile]);
+  useEffect(() => { window.scrollTo(0, 0); }, [editing, !!st.profile, tab]);
   /* Sleep: typed in, or pulled from Garmin when the app opens or comes back to the front. */
   const saveSleep = async rec => { await Data.put("sleep", rec); setSt(s => ({...s, sleep: rec})); };
   /* Left open overnight: start the new day fresh, without yesterday's sleep score. */
@@ -1377,7 +1398,7 @@ function App(){
       if (passed) return {kind: "ok", undo: id, text: `Benchmark passed: ${TESTS[s.b]}. On to the next phase.`};
       return {kind: "warn", undo: id, prof: room ? P : null, text: `Benchmark missed${time ? ` at ${fmtSec(time)}` : ""}. The goal is: ${TESTS[s.b]}. ` + (room
         ? (s.b === "cap" ? "Your plan has room, so it adds the book's 3-week remedial block and a retest." : "Your plan has room, so you get a week off, then go back to week 9 and retest.") + " SFAS date unchanged."
-        : "Tap Adjust plan to repeat the work and retest. The book says not to move on until you pass.")};
+        : "Open Tests and tap Adjust plan to repeat the work and retest. The book says not to move on until you pass.")};
     }
     return {kind: "ok", undo: id, text: w.held ? `Done: ${w.title}. Your planned workout is still waiting: week ${s.wk}, day ${s.d}.` : `Workout complete: ${w.title}. ${nextUp(s.idx + 1)}`};
   });
@@ -1400,23 +1421,27 @@ function App(){
       h("div", {className: "topr"}, injury && h("span", {className: "pill"}, "Injury mode"),
         h(Menu, {backend: st.backend, injury, garmin: !!st.garmin, onGarmin: () => setGOpen(true), onInjury: setInjury, onExport: doExport, onImportFile: importFile, onEdit: () => setAdjust(true),
           onReset: async () => { await Data.clear(); setHist(null); reload(null); }}))),
+    h("nav", {className: "tabs", "aria-label": "Pages"}, [["workout", "Workout"], ["progress", "Progress"], ["tests", "Tests"]].map(([k, l]) =>
+      h("button", {key: k, "aria-current": tab === k ? "page" : undefined, onClick: () => setTab(k)}, l, k === "progress" && live.short > 0 && h("i", {role: "img", "aria-label": "Not on track"})))),
     pending && h("div", {className: "banner bad", role: "alertdialog", "aria-label": "Confirm import"},
       h("p", null, `Replace all your data with the backup from ${pending.exportedAt ? nice(new Date(pending.exportedAt)) : "this file"}? This can't be undone.`),
       h("div", {className: "acts"}, h("button", {className: "mini", onClick: () => setPending(null)}, "Cancel"), h("button", {className: "mini do", onClick: confirmImport}, "Replace"))),
     !pending && st.banner && h("div", {className: "banner" + (st.banner.kind === "warn" ? " warn" : st.banner.kind === "bad" ? " bad" : ""), role: "status"},
       h("p", null, st.banner.text), h("div", {className: "acts"}, (st.banner.undo || st.banner.prof) && h("button", {className: "mini", onClick: () => undo(st.banner.undo, st.banner.prof)}, "Undo"), h("button", {className: "x", "aria-label": "Dismiss", onClick: () => setBanner(null)}, "×"))),
-    nudge && h("section", {className: "card nudge", role: "status"},
+    tab === "workout" && nudge && h("section", {className: "card nudge", role: "status"},
       nudge.up ? h(React.Fragment, null, h("b", null, "New block: raise your numbers?"), h("p", null, `If the last block felt solid, add a little: ${bumps}. If any lift still feels heavy, keep them. That's by the book too.`),
           h("div", {className: "row"}, h("button", {className: "primary go", onClick: () => apply({...setNumbers(P, live, bumped), asked: live.idx}, "Numbers raised. Today's workout already uses them.")}, "Raise them"),
             h("button", {className: "secondary", onClick: () => apply({...P, asked: live.idx}, "Same numbers for this block.")}, "Keep the same")))
         : h(React.Fragment, null, h("b", null, "Rough patch?"), h("p", null, nudge.text),
           h("div", {className: "row"}, h("button", {className: "primary go", onClick: () => setAdjust(true)}, "Adjust plan"),
             h("button", {className: "secondary", onClick: () => { setSt(x => ({...x, nudge: nudge.key})); Data.put("meta", {id: "nudge", key: nudge.key}).catch(() => {}); }}, "Keep going")))),
-    h(Workout, {sess, P, injury, sleep: st.sleep && st.sleep.date === ymd(new Date()) ? st.sleep : null, garmin: !!st.garmin, sleepStatus, onComplete: complete, onSkip: skip, onHistory: setHist,
-      onSleep: v => { const today = ymd(new Date()); saveSleep({id: today, date: today, score: v, qualifier: null, sleepSeconds: null, source: "typed"}); }}),
-    h(Progress, {live, tests: st.tests, sess, onAdjust: () => setAdjust(true)}),
-    h(Log, {sessions: st.sessions, exercises: st.exercises, onHistory: setHist}),
-    h("p", {className: "note"}, `Saved on this device${st.backend === "memory" ? ` for this visit only: storage failed (${storeErr.trim()}), so export a backup` : ""}. Export a backup from the settings menu now and then. Check with a physician before starting hard training.`),
+    /* Stays loaded while hidden, so ticked sets survive a look at another page. */
+    h("div", {hidden: tab !== "workout"}, h(Workout, {sess, P, injury, sleep: st.sleep && st.sleep.date === ymd(new Date()) ? st.sleep : null, garmin: !!st.garmin, sleepStatus, onComplete: complete, onSkip: skip, onHistory: setHist,
+      onSleep: v => { const today = ymd(new Date()); saveSleep({id: today, date: today, score: v, qualifier: null, sleepSeconds: null, source: "typed"}); }})),
+    tab === "progress" && h(Progress, {live, sess, onAdjust: () => setAdjust(true)}),
+    tab === "tests" && h(Tests, {live, tests: st.tests, sess, missed: !!missedTest, onAdjust: () => setAdjust(true)}),
+    tab === "progress" && h(Log, {sessions: st.sessions, exercises: st.exercises, onHistory: setHist}),
+    (tab === "progress" || st.backend === "memory") && h("p", {className: "note"}, `Saved on this device${st.backend === "memory" ? ` for this visit only: storage failed (${storeErr.trim()}), so export a backup` : ""}. Export a backup from the settings menu now and then. Check with a physician before starting hard training.`),
     hist && h(History, {ex: hist, onClose: () => setHist(null)}),
     adjust && h(AdjustSheet, {P, live, sessions: st.sessions, tests: st.tests, onApply: apply, onClose: () => setAdjust(false)}),
     gOpen && h(GarminSheet, {cfg: st.garmin, onClose: () => setGOpen(false),
