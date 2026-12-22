@@ -84,7 +84,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 .brand{font:800 24px/1 "Barlow Condensed",sans-serif}
 .brand b{color:var(--acc)}
 .topr{display:flex;align-items:center;gap:8px}
-.tabs{position:sticky;top:0;z-index:4;display:grid;grid-template-columns:repeat(3,1fr);background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:14px}
+.tabs{position:sticky;top:0;z-index:4;display:grid;grid-template-columns:repeat(4,1fr);background:var(--bg);border-bottom:1px solid var(--line);margin-bottom:14px}
 .tabs button{position:relative;background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-1px;min-height:48px;padding:8px 4px;cursor:pointer;font:600 17px Barlow,sans-serif;color:var(--soft)}
 .tabs button:hover{color:var(--ink)}
 .tabs button[aria-current=page]{color:var(--ink);border-bottom-color:var(--acc)}
@@ -165,6 +165,12 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 .test{padding:14px 0;border-top:1px solid var(--line)}.test:first-of-type{border-top:0;padding-top:0}
 .test .hd{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.test h3{font-size:22px;line-height:1.15}
 .test .q{font-weight:600;white-space:nowrap;color:var(--soft)}.test .q.good{color:var(--g)}.test .q.poor{color:var(--r)}
+.test p b,.mind p b{color:var(--ink);font-weight:600}
+.mind h3{font-size:30px;line-height:1.05}.mind p{margin:8px 0 0}.mind .soft{color:var(--soft);font-size:15px}.mind>.primary,.mind>.secondary{width:100%;margin-top:14px}
+.mind ul{margin:0;padding-left:20px}.mind li{margin-bottom:4px}
+.pips{display:flex;gap:6px;margin-top:16px}.pips i{flex:1;height:10px;border-radius:5px;background:var(--line)}.pips i.on{background:var(--acc)}
+.link{display:block;width:100%;margin-top:6px;min-height:44px;background:none;border:0;cursor:pointer;color:var(--soft);font-size:15px;text-decoration:underline;text-underline-offset:3px}
+.sub2{margin:-6px 0 14px;font-size:15px;color:var(--soft)}
 .test p{margin:4px 0 0;font-size:15px;color:var(--soft)}
 .sleepnote.catchup{margin:0 0 12px;background:var(--accbg)}
 .gform{display:grid;gap:12px;margin-top:8px}
@@ -232,7 +238,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 <script>
 {
 const h = React.createElement, {useState, useEffect, useRef} = React;
-const APP_VERSION = "1.9";   // shown in onboarding and the settings menu; bump with every release
+const APP_VERSION = "2.0";   // shown in onboarding and the settings menu; bump with every release
 
 /* =====================================================================
    DATA LAYER. The UI only calls Data.*; swap IDB for a Supabase backend
@@ -240,10 +246,10 @@ const APP_VERSION = "1.9";   // shown in onboarding and the settings menu; bump 
    Record types (stores): profile, sessions, sets, tests, meta.
    ===================================================================== */
 const SCHEMA = {
-  profile:  [],                               // {id:"me", goal, target, runMin, runSec, ruckMi, ruckLb, squat, bench, dead, pushups, pullups, start, keep, injury, route?, asked?}
+  profile:  [],                               // {id:"me", goal, target, runMin, runSec, ruckMi, ruckLb, squat, bench, dead, pushups, pullups, start, keep, injury, route?, asked?, mind?}
   sessions: ["date"],                         // {id, date, planIndex, title, kind, week, day, counts, injury, sleepScore, skipped?, catchup?: {mode, idx}, block, unfinished?, completedAt}
   sets:     ["exercise", "sessionId", "date"],// {id, date, sessionId, exercise, setNumber, reps, weight, distance, time, done}
-  tests:    ["date", "type"],                 // {id, date, sessionId, type, label, time, distance, weight, passed, handled?}
+  tests:    ["date", "type"],                 // {id, date, sessionId, type, label, time, distance, weight, passed, handled?, reps?}
   meta:     [],                               // {id:"ui", banner}, {id:"garmin", url, code}, {id:"nudge", key}
   sleep:    ["date"]                          // {id: date, date, score 0-100, qualifier, sleepSeconds, source: "garmin"|"typed"}
 };
@@ -1206,6 +1212,97 @@ function Progress({live, sess, onAdjust}){
     h("button", {className: "secondary adj", onClick: onAdjust}, "Adjust plan"));
 }
 
+/* Figures reported from the Army's SFAS Preparation Handbook (June 2025); not read directly, so the card says to check them. Only results actually tested count, never the maxes the plan works from. */
+const CHECKS = {
+  run2: {name: "2-mile run", goal: "15:12 or less", max: 912, lo: 480, hi: 2700, eg: "15:05", push: "Never miss a speed day, and do the higher number of repeats while your pace holds."},
+  run5: {name: "5-mile run", goal: "40:00 or less", max: 2400, lo: 1320, hi: 7200, eg: "39:30", push: "Run the longer end of your easy-run times, and protect your speed days."},
+  ruck12: {name: "12-mile ruck, 45 lb", goal: "3:00:00 or less", max: 10800, lo: 5400, hi: 36000, eg: "2:55:00", push: "Never miss the speed ruck or long ruck. Get faster with quick, short steps, not extra weight or extra rucks."},
+  pull: {name: "Pull-ups", goal: "6 or more", min: 6, eg: "8", push: "Do a few easy sets at home on most days, about half your best each time. Stop well before failure."},
+  hrp: {name: "Hand-release push-ups", goal: "28 or more, in 2 minutes", min: 28, eg: "35", push: "Do a few easy sets at home on most days, about half your best each time. Stop well before failure."}
+};
+const isBench = t => !!TESTS[t.type];
+const checkText = t => t.time ? fmtSec(t.time) : `${t.reps} reps`;
+/* Reads a typed result; a two-part ruck time like 2:55 is hours and minutes. Returns NaN if it can't be right. */
+function readCheck(k, str){
+  const c = CHECKS[k], v = String(str || "").trim();
+  if (c.min) return /^\d{1,3}$/.test(v) ? +v : NaN;
+  if (!/^\d{1,3}(:[0-5]\d){1,2}$/.test(v)) return NaN;
+  const p = v.split(":").map(Number), t = p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : k === "ruck12" && p[0] < 10 ? p[0] * 3600 + p[1] * 60 : p[0] * 60 + p[1];
+  return t >= c.lo && t <= c.hi ? t : NaN;
+}
+function Checks({tests, onAdd}){
+  const last = k => tests.filter(t => t.type === "chk-" + k).sort((x, y) => (y.at || "").localeCompare(x.at || ""))[0];
+  const met = Object.keys(CHECKS).filter(k => (last(k) || {}).passed).length;
+  return h("section", {className: "card"},
+    h("h2", null, "SFAS minimums"),
+    h("p", {className: "sub2"}, `${met} of 5 met. Beat these, don't just meet them. Test near the end of a light week. The Army can change them, so check its current SFAS handbook.`),
+    Object.entries(CHECKS).map(([k, c]) => { const t = last(k);
+      return h("div", {className: "test", key: k},
+        h("div", {className: "hd"}, h("h3", null, c.name), h("span", {className: "q " + (t ? (t.passed ? "good" : "poor") : "")}, t ? (t.passed ? "Met" : "Not yet") : "To do")),
+        h("p", null, c.goal + (t ? `. You: ${checkText(t)}, ${short(t.date)}` : "")),
+        t && !t.passed && h("p", null, h("b", null, "Push this: "), c.push),
+        t && days(parseYmd(t.date), todayD()) >= 42 && h("p", null, h("b", null, "Time to retest."), " It's been 6 weeks or more.")); }),
+    met < 5 && h("p", {className: "bench"}, h("b", null, "Got more in you? "), "Add 30 to 60 minutes of easy running, walking or biking later the same day. Not in light weeks, or when something hurts."),
+    h("button", {className: "secondary adj", onClick: onAdd}, "Add a result"));
+}
+function CheckSheet({onSave, onClose}){
+  const [k, setK] = useState("run2"), [v, setV] = useState(""), [err, setErr] = useState(""), busy = useRef(false), c = CHECKS[k];
+  useEffect(() => { const esc = e => e.key === "Escape" && onClose(); document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc); }, []);
+  const save = async e => { e.preventDefault(); if (busy.current) return;
+    const n = readCheck(k, v); if (!isFinite(n)) return setErr(c.min ? "Type how many reps you did, like " + c.eg + "." : "That time doesn't look right. Type it like " + c.eg + ".");
+    busy.current = true; if (!(await onSave(k, n))) busy.current = false; };
+  return h("div", {className: "scrim", onClick: e => e.target === e.currentTarget && onClose()},
+    h("div", {className: "sheet", role: "dialog", "aria-modal": true, "aria-label": "Add a result"},
+      h("header", null, h("h2", null, "Add a result"), h("button", {className: "x", "aria-label": "Close", onClick: onClose}, "×")),
+      h("form", {className: "gform", onSubmit: save},
+        h("div", null, h("label", {htmlFor: "chk-k"}, "Test"), h("select", {id: "chk-k", value: k, onChange: e => { setK(e.target.value); setV(""); setErr(""); }}, Object.entries(CHECKS).map(([x, y]) => h("option", {key: x, value: x}, y.name)))),
+        h("div", null, h("label", {htmlFor: "chk-v"}, c.min ? "Reps" : "Time"), h("input", {id: "chk-v", autoComplete: "off", inputMode: c.min ? "numeric" : "text", placeholder: "e.g. " + c.eg, value: v, onChange: e => { setV(e.target.value); setErr(""); }})),
+        (k === "run2" || k === "pull") && h("p", {className: "gstat"}, "This also updates the numbers your workouts use."),
+        err && h("p", {className: "err", role: "alert"}, err),
+        h("button", {className: "primary go", type: "submit"}, "Save result"))));
+}
+
+/* Mental side: one small habit at a time. Ten days (not in a row) and the next one opens.
+   Saved in profile.mind: {days: {key: [dates]}, had: [keys already in place]}. */
+const MIND_DAYS = 10;
+const HABITS = [
+  ["twice", "Don't miss twice", "If you miss a day, do something the next day, even 10 easy minutes.", "One bad day is nothing. A row of them is how a bad week starts."],
+  ["pack", "Set it up the night before", "Lay out your clothes, water and shoes or ruck before bed.", "You won't have to talk yourself into it in the morning."],
+  ["start", "Start on time", "Pick a start time and be moving within 10 minutes of it, whatever your mood.", "You learn that feeling ready isn't required."],
+  ["phone", "Phone away until you're done", "Use it to tick sets, and nothing else.", "Staying with something boring is a skill, and it grows."],
+  ["next", "Shrink it", "When it gets hard, only think about the next tree, minute or rep. Then pick another.", "20 miles is too big to think about. The next minute never is."],
+  ["quit", "Answer the quit voice", "Notice the exact words, like \"I'm too tired\". Answer with one thing you can do now: slow down, breathe, keep moving.", "Everyone gets the voice. Having an answer ready is what you train."],
+  ["breath", "Five slow minutes", "Breathe in for 4 seconds and out for 6, for 5 minutes. Before bed works well.", "It's how you calm down fast when things go wrong."],
+  ["first", "Hard thing first", "Do the task you're avoiding before anything fun.", "It carries over to the workouts you don't want to do."],
+  ["quiet", "Go without feedback", "On an easy run or ruck, no music and no checking pace. On other days, spend 10 minutes with no screen or noise.", "At selection, nobody tells you how you're doing."],
+  ["mood", "No complaining", "For the whole day, don't complain out loud, even about small things.", "It keeps your head clear, and people want you on their team."],
+  ["help", "Help when you're tired", "Do one useful thing for someone without being asked, on a day you don't feel like it.", "You're picked partly on how you treat people when you're worn out."],
+  ["look", "Look back honestly", "Write two lines: what went well, and what you'll fix tomorrow. Then let it go.", "You learn from a bad day without carrying it into the next."]
+];
+function mindNow(P, today){
+  const m = P.mind || {}, d = m.days || {}, had = m.had || [], n = k => (d[k] || []).length;
+  const kept = HABITS.filter(([k]) => had.includes(k) || n(k) >= MIND_DAYS && !d[k].includes(today));
+  const cur = HABITS.find(x => !kept.includes(x));
+  return {kept, cur, next: cur && HABITS.slice(HABITS.indexOf(cur) + 1).find(x => !kept.includes(x)), count: cur ? n(cur[0]) : 0, did: !!cur && (d[cur[0]] || []).includes(today)};
+}
+function Mental({P, onSave}){
+  const today = ymd(new Date()), {kept, cur, next, count, did} = mindNow(P, today), m = P.mind || {}, d = m.days || {};
+  const toggle = () => { const k = cur[0], was = d[k] || []; onSave({...m, days: {...d, [k]: did ? was.filter(x => x !== today) : [...was, today]}}); };
+  return h(React.Fragment, null,
+    cur ? h("section", {className: "card mind"},
+        h("h2", null, "Your habit right now"),
+        h("h3", null, cur[1]), h("p", null, cur[2]), h("p", {className: "soft"}, cur[3]),
+        h("div", {className: "pips", role: "img", "aria-label": `${count} of ${MIND_DAYS} days`}, Array.from({length: MIND_DAYS}, (_, i) => h("i", {key: i, className: i < count ? "on" : ""}))),
+        h("p", {className: "soft"}, count >= MIND_DAYS ? "That's 10 days. Your next habit opens tomorrow." : `${count} of ${MIND_DAYS} days. They don't have to be in a row.`),
+        h("button", {className: did ? "secondary" : "primary go", "aria-pressed": did, onClick: toggle}, did ? "Done today ✓" : "I did it today"),
+        !did && h("button", {className: "link", onClick: () => onSave({...m, had: [...(m.had || []), cur[0]]})}, "I already do this, give me the next one"))
+      : h("section", {className: "card mind"}, h("h2", null, "All 12 built"), h("p", null, "Keep them going. If one slips, go back to it for a week.")),
+    (kept.length > 0 || next) && h("section", {className: "card mind"},
+      kept.length > 0 && h(React.Fragment, null, h("h2", null, "Keep doing"), h("ul", null, kept.map(x => h("li", {key: x[0]}, x[1])))),
+      next && h("p", {className: "soft"}, `Up next: ${next[1]}.`)),
+    h("p", {className: "note"}, "Pushing through means tired, bored, wet or fed up. Stop for sharp pain, chest pain, dizziness or feeling ill from heat. If your head feels heavy for more than a couple of weeks, talk to someone you trust or a doctor."));
+}
+
 /* The three benchmarks: what each one is, when it comes up, and how it went. */
 function Tests({live, tests, sess, missed, onAdjust}){
   const {list, idx} = live, cur = sess || list[list.length - 1], B = BLOCKS[cur.block], after20 = cur.block === "out" && cur.tw === 18;
@@ -1309,7 +1406,7 @@ async function migrateOld(){
 
 function App(){
   const [st, setSt] = useState({loaded: false, profile: null, sessions: [], exercises: [], tests: [], banner: null, backend: "", sleep: null, garmin: null, day: "", nudge: ""});
-  const [adjust, setAdjust] = useState(false), [tab, setTab] = useState("workout");
+  const [adjust, setAdjust] = useState(false), [tab, setTab] = useState("workout"), [adding, setAdding] = useState(false);
   const [sleepStatus, setSleepStatus] = useState(""), [gOpen, setGOpen] = useState(false);
   const [editing, setEditing] = useState(false), [hist, setHist] = useState(null), [pending, setPending] = useState(null);
   const reload = async banner => {
@@ -1353,7 +1450,7 @@ function App(){
   const injury = !!P.injury;
   const bumped = Object.fromEntries(Object.entries(BUMP).map(([k, v]) => [k, String((+P[k] || 0) + v)]));
   const bumps = `squat ${bumped.squat}, bench ${bumped.bench}, deadlift ${bumped.dead} lb, pull-ups ${bumped.pullups}, push-ups ${bumped.pushups}`;
-  const lastTest = [...st.tests].sort((x, y) => (y.date || "").localeCompare(x.date || ""))[0], missedTest = lastTest && lastTest.passed === false && !lastTest.handled && retestOption(live, lastTest.type);
+  const lastTest = st.tests.filter(isBench).sort((x, y) => (y.date || "").localeCompare(x.date || ""))[0], missedTest = lastTest && lastTest.passed === false && !lastTest.handled && retestOption(live, lastTest.type);
   const rough = roughPatch(live, st.sessions), nudge = rough && rough.key !== st.nudge ? rough : !injury && newBlock(live, P) && !missedTest ? {up: true} : null;
 
   /* Say what happened, what's next, and offer to take it back. */
@@ -1368,13 +1465,22 @@ function App(){
     return {kind: "warn", text: `Skipped: ${title}. ${plan.text}`, undo: id};
   });
   const undo = guarded(async (id, prof) => {
-    if (prof) await Data.put("profile", prof);
+    if (prof) await Data.put("profile", {...prof, mind: P.mind});
+    const wasWorkout = !id || st.sessions.some(x => x.id === id);
     if (!id) return {kind: "ok", text: "Undone. Your plan is back as it was."};
     for (const store of ["sets", "tests"]) for (const r of await Data.all(store)) if (r.sessionId === id) await Data.remove(store, r.id);
     await Data.remove("sessions", id);
-    return {kind: "ok", text: "Undone. That workout is back."};
+    return {kind: "ok", text: wasWorkout ? "Undone. That workout is back." : "Undone. That result is removed."};
   });
   const apply = guarded(async (np, text) => { await Data.put("profile", np); if (rough) await Data.put("meta", {id: "nudge", key: rough.key}); setAdjust(false); return {kind: "ok", text, prof: P}; });
+  const addCheck = guarded(async (k, n) => {
+    const c = CHECKS[k], id = uid(), passed = c.min ? n >= c.min : n <= c.max;
+    await Data.put("tests", {id, sessionId: id, date: ymd(new Date()), at: new Date().toISOString(), type: "chk-" + k, label: c.name, time: c.min ? null : n, reps: c.min ? n : null, passed});
+    const nums = k === "run2" ? {runMin: String(Math.floor(n / 60)), runSec: String(n % 60)} : k === "pull" ? {pullups: String(n)} : null;
+    if (nums) await Data.put("profile", setNumbers(P, live, nums));
+    setAdding(false);
+    return {kind: passed ? "ok" : "warn", undo: id, prof: nums ? P : null, text: `${c.name}: ${c.min ? n + " reps" : fmtSec(n)}. ${passed ? "That meets the SFAS minimum." : `The minimum is ${c.goal}.`}`};
+  });
   const complete = guarded(async (s, w, checks, testTime, sleepScore) => {
     const date = ymd(new Date()), id = uid();
     const rec = {id, date, planIndex: s.idx, title: w.title, kind: s.k, week: s.wk, day: s.d, counts: !w.held, block: list[s.idx].block, injury, sleepScore: sleepScore ?? null, completedAt: new Date().toISOString()};
@@ -1414,6 +1520,7 @@ function App(){
   const confirmImport = async () => { const obj = pending; setPending(null);
     try { await Data.importAll(obj); reload({kind: "ok", text: `Backup restored: ${(obj.sessions || []).length} sessions, ${(obj.sets || []).length} sets.`}); }
     catch(e){ setBanner({kind: "bad", text: "Import failed; your data wasn't changed."}); } };
+  const saveMind = async mind => { const p = {...P, mind}; try { await Data.put("profile", p); setSt(s => ({...s, profile: p})); } catch(e){ setBanner({kind: "bad", text: `That didn't save (${describe(e)}). Try again.`}); } };
   const setInjury = async on => { const p = {...P, injury: on}; await Data.put("profile", p); setSt(s => ({...s, profile: p})); };
 
   return h("div", {className: "app"},
@@ -1421,7 +1528,7 @@ function App(){
       h("div", {className: "topr"}, injury && h("span", {className: "pill"}, "Injury mode"),
         h(Menu, {backend: st.backend, injury, garmin: !!st.garmin, onGarmin: () => setGOpen(true), onInjury: setInjury, onExport: doExport, onImportFile: importFile, onEdit: () => setAdjust(true),
           onReset: async () => { await Data.clear(); setHist(null); reload(null); }}))),
-    h("nav", {className: "tabs", "aria-label": "Pages"}, [["workout", "Workout"], ["progress", "Progress"], ["tests", "Tests"]].map(([k, l]) =>
+    h("nav", {className: "tabs", "aria-label": "Pages"}, [["workout", "Workout"], ["progress", "Progress"], ["tests", "Tests"], ["mental", "Mental"]].map(([k, l]) =>
       h("button", {key: k, "aria-current": tab === k ? "page" : undefined, onClick: () => setTab(k)}, l, k === "progress" && live.short > 0 && h("i", {role: "img", "aria-label": "Not on track"})))),
     pending && h("div", {className: "banner bad", role: "alertdialog", "aria-label": "Confirm import"},
       h("p", null, `Replace all your data with the backup from ${pending.exportedAt ? nice(new Date(pending.exportedAt)) : "this file"}? This can't be undone.`),
@@ -1440,10 +1547,13 @@ function App(){
       onSleep: v => { const today = ymd(new Date()); saveSleep({id: today, date: today, score: v, qualifier: null, sleepSeconds: null, source: "typed"}); }})),
     tab === "progress" && h(Progress, {live, sess, onAdjust: () => setAdjust(true)}),
     tab === "tests" && h(Tests, {live, tests: st.tests, sess, missed: !!missedTest, onAdjust: () => setAdjust(true)}),
+    tab === "tests" && h(Checks, {tests: st.tests, onAdd: () => setAdding(true)}),
+    tab === "mental" && h(Mental, {P, onSave: saveMind}),
+    adding && h(CheckSheet, {onSave: addCheck, onClose: () => setAdding(false)}),
     tab === "progress" && h(Log, {sessions: st.sessions, exercises: st.exercises, onHistory: setHist}),
     (tab === "progress" || st.backend === "memory") && h("p", {className: "note"}, `Saved on this device${st.backend === "memory" ? ` for this visit only: storage failed (${storeErr.trim()}), so export a backup` : ""}. Export a backup from the settings menu now and then. Check with a physician before starting hard training.`),
     hist && h(History, {ex: hist, onClose: () => setHist(null)}),
-    adjust && h(AdjustSheet, {P, live, sessions: st.sessions, tests: st.tests, onApply: apply, onClose: () => setAdjust(false)}),
+    adjust && h(AdjustSheet, {P, live, sessions: st.sessions, tests: st.tests.filter(isBench), onApply: apply, onClose: () => setAdjust(false)}),
     gOpen && h(GarminSheet, {cfg: st.garmin, onClose: () => setGOpen(false),
       onSave: async (cfg, j) => {
         if (!cfg){ await Data.remove("meta", "garmin"); setSt(s => ({...s, garmin: null})); return; }
