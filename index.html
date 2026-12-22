@@ -238,7 +238,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 <script>
 {
 const h = React.createElement, {useState, useEffect, useRef} = React;
-const APP_VERSION = "2.1";   // shown in onboarding and the settings menu; bump with every release
+const APP_VERSION = "2.2";   // shown in onboarding and the settings menu; bump with every release
 
 /* =====================================================================
    DATA LAYER. The UI only calls Data.*; swap IDB for a Supabase backend
@@ -396,8 +396,11 @@ const BLOCKS = {
   rest:  {full: 1,  min: 1,  n: 2, phase: "Recovery week", what: "a week off after the 20-mile run", bench: "walk, sleep, eat well. No running, no gym.", label: "This week:"},
   out:   {full: 18, min: 10, n: 3, phase: "Ruck strong", what: "heavy rucks and work capacity", bench: "ruck 20 miles carrying 50 lb"},
   hold:  {full: 0,  min: 0,  n: 3, phase: "Hold your fitness", what: "steady training until your taper", bench: "keep every session controlled; nothing new", label: "Until your taper:"},
-  taper: {full: 1,  min: 1,  n: 3, phase: "Taper", what: "short, easy sessions before SFAS", bench: "arrive rested, fed and with your kit sorted", label: "This week:"}
+  taper: {full: 1,  min: 1,  n: 3, phase: "Taper", what: "short, easy sessions before SFAS", bench: "arrive rested, fed and with your kit sorted", label: "This week:"},
+  army:  {full: 8,  min: 8,  n: 4, phase: "The Army's last 8 weeks", what: "its own SFAS plan, up to a 14-mile ruck", bench: "finish 2 to 3 days before SFAS"}
 };
+/* The plan ends with the Army's 8 weeks, or (plans made before version 2.2, unless changed) with one taper week. */
+const endKey = p => p.ending === "army" ? "army" : "taper";
 const GOALS = {sfas: {label: "SFAS", long: "Special Forces Assessment and Selection"}};
 
 function analyse(p){
@@ -408,7 +411,7 @@ function analyse(p){
   const len = {cap: six <= 60 && wk >= 15 ? 8 : 12, vel: six <= 50 ? 13 : 17, out: ruckOk ? BLOCKS.out.min : BLOCKS.out.full};
   /* Shortest each phase may go: ruck basics are only cut for someone who has already rucked 10+ miles with weight. */
   const floor = {cap: BLOCKS.cap.min, vel: BLOCKS.vel.min, out: ruckOk ? BLOCKS.out.min : len.out};
-  const FIXED = BLOCKS.rest.full + BLOCKS.taper.full;
+  const end = endKey(p), FIXED = BLOCKS.rest.full + BLOCKS[end].full;
   const start = parseYmd(p.start) || todayD(), target = parseYmd(p.target);
   const avail = target ? Math.floor(days(start, target) / 7) : NaN;
   const w = {...len};
@@ -430,7 +433,7 @@ function analyse(p){
   }
   const plan = [{k: "cap", weeks: w.cap}, {k: "vel", weeks: w.vel}, {k: "rest", weeks: BLOCKS.rest.full}, {k: "out", weeks: w.out}];
   if (hold > 0) plan.push({k: "hold", weeks: hold});
-  plan.push({k: "taper", weeks: BLOCKS.taper.full});
+  plan.push({k: end, weeks: BLOCKS[end].full});
   const planWeeks = plan.reduce((a, b) => a + b.weeks, 0);
   return {plan, need, minNeed, planWeeks, avail, start, target, six, req, compressed, hold,
     realistic: addWeeks(start, need), fits: isFinite(avail) && need <= avail, possible: isFinite(avail) && minNeed <= avail};
@@ -490,7 +493,21 @@ function holdWeek(tw){
   return [{d: 1, k: "se3", w: 1, n: 1, pm: true, pmMin: 45}, {d: 2, k: "sruck", mi: 6, lb: 45}, {d: 3, k: "ft", w: 1, n: 1},
           {d: 4, ...(w === 2 ? {k: "hill", min: [45, 60]} : {k: "lss", min: [45, 60]})}, {d: 6, k: "ruck", mi: [10, 12, 12][w - 1], lb: 45}];
 }
-const WEEKS = {cap: capWeek, vel: velWeek, out: outWeek, hold: holdWeek,
+/* Phase 2 of the Army's SFAS Preparation Handbook (June 2025), printed pages 60 to 84. Weights are before water. Wednesday and Sunday are rest. */
+const ARMY = [null,
+  {lift: ["squat", 2, 4, 5], jump: [3, 3], row: 10, press: 8,  pull: 8,  run: 3, ruck: [4, 35, 60], cal: [40, 60, 80],  rope: "15 minutes of technique practice", int: [4, 0], long: [6, 35, 90]},
+  {lift: ["dead", 3, 4, 5],  jump: [3, 4], row: 12, press: 10, pull: 10, run: 3, ruck: [6, 40, 88], cal: [45, 60, 90],  rope: "2 climbs in 4 minutes", int: [5, 0], long: [8, 40, 120, 169]},
+  {lift: ["squat", 2, 4, 5], jump: [3, 5], row: 15, press: 12, pull: 12, run: 4, ruck: [6, 45, 86], cal: [45, 65, 100], rope: "3 climbs in 4 minutes", test: true, long: [10, 45, 150, 212]},
+  {lift: ["dead", 2, 4, 5],  jump: [2, 5], row: 12, press: 8,  pull: 8,  run: 4, ruck: [6, 45, 90], cal: [50, 60, 100], rope: "2 climbs in 4 minutes", int: [4, 0], long: [5, 45, 75, 105]},
+  {lift: ["squat", 3, 4],    jump: [3, 2], row: 12, press: 10, pull: 10, run: 4, ruck: [6, 50, 84], cal2: [3, 35, 50],  rope: "4 climbs in 4 minutes", int: [3, 1], long: [10, 50, 150, 212]},
+  {lift: ["dead", 3, 5],     jump: [3, 3], row: 12, press: 10, pull: 10, run: 4, ruck: [6, 55, 84], cal2: [4, 40, 60],  rounds: 2, int: [4, 1], long: [12, 55, 180, 253]},
+  {lift: ["squat", 3, 5],    jump: [3, 4], row: 15, press: 12, pull: 12, run: 5, ruck: [6, 55, 82], cal2: [5, 40, 60],  rounds: 3, int: [4, 2], long: [14, 55, 210, 295]},
+  {lift: ["dead", 3, 6],     jump: [2, 4], row: 15, press: 12, pull: 12, run: 4, ruck: [5, 40, 75], cal2: [4, 35, 50],  rounds: 4, test: true, long: [8, 40, 120, 169]}];
+function armyWeek(tw){
+  const w = ARMY[tw], r = (k, [mi, lb, road, cross]) => ({k, mi, lb, road: road / mi, cross: cross ? cross / mi : 0});
+  return [{d: 1, k: "aLift"}, {d: 2, ...r("aRuck", w.ruck)}, {d: 4, k: w.test ? "aTest" : "aCirc"}, {d: 5, ...r("aLong", w.long)}, {d: 6, k: "aNav"}];
+}
+const WEEKS = {cap: capWeek, vel: velWeek, out: outWeek, hold: holdWeek, army: armyWeek,
   rest: () => [{d: 1, k: "rest"}],
   taper: () => [{d: 1, k: "lss", min: [30, 30]}, {d: 3, k: "sruck", mi: 4, lb: 35, taper: true}, {d: 5, k: "lss", min: [20, 20]}]};
 /* The book's remedial block for a missed 6-mile test: two short lifts, mile repeats, more running, then the test again. */
@@ -523,13 +540,13 @@ const RX = /^[\d–]+( reps?| heavier| m| s)?( @ .+)?$/;      // a set written a
 /* Sleep score bands follow Garmin's own labels. */
 const sleepBand = sc => sc == null || !isFinite(sc) ? null : sc >= 80 ? "good" : sc >= 60 ? "fair" : "poor";
 const BAND_LABEL = {good: "Good", fair: "Fair", poor: "Poor"};
-const HARD = new Set(["op", "ft", "se2", "se3", "tempo", "hill", "r800", "mr", "fk", "peggy"]);
-const LONG = new Set(["lr", "ruck", "sruck"]);
-const IMPACT = new Set(["lss", "lssMi", "tempo", "hill", "r800", "mr", "fk", "peggy", "lr", "sruck", "ruck", "bench"]);
+const HARD = new Set(["op", "ft", "se2", "se3", "tempo", "hill", "r800", "mr", "fk", "peggy", "aLift", "aCirc", "aTest"]);
+const LONG = new Set(["lr", "ruck", "sruck", "aRuck", "aLong"]);
+const IMPACT = new Set(["lss", "lssMi", "tempo", "hill", "r800", "mr", "fk", "peggy", "lr", "sruck", "ruck", "bench", "aRuck", "aLong", "aCirc", "aTest", "aNav"]);
 
-const STRENGTH = new Set(["op", "ft", "se2", "se3"]);
+const STRENGTH = new Set(["op", "ft", "se2", "se3", "aLift"]);
 const SPEED = new Set(["tempo", "hill", "r800", "mr", "fk", "peggy"]);
-const isLong = s => s.k === "lr" || s.k === "ruck" || !!s.long;
+const isLong = s => s.k === "lr" || s.k === "ruck" || s.k === "aLong" || !!s.long;
 
 /* ===== catching up after a missed workout =====
    catchUp() looks at what was missed (list[i]) and what comes next, and picks one of:
@@ -545,6 +562,8 @@ function catchUp(list, i, {injury, streak = 1, chased = false} = {}){
   if (injury) return drop("Don't chase missed work while something hurts. Carry on with the plan.");
   if (streak >= 3) return drop(`That's ${streak} missed in a row. No catching up: your first workout back is a little lighter, then you're on plan again.`);
   if (s.block === "taper") return drop("It's taper week, so rest does more for you than a make-up. Carry on.");
+  if (s.block === "army" && s.tw === 8) return drop("It's the last week before SFAS, so rest does more for you than a make-up. Carry on.");
+  if (s.k === "aNav") return drop("It was a recovery day, so nothing to make up. Carry on.");
   if (s.deload || s.after || s.k === "rest") return drop("It was a recovery session, so nothing to make up. Carry on.");
   if (s.b2b) return drop("You already got the big day in. A light week is next, so let this one go.");
   if (!HARD.has(s.k) && !LONG.has(s.k) && !s.long) return drop("One easy run won't set you back. Carry on with the plan.");
@@ -552,6 +571,7 @@ function catchUp(list, i, {injury, streak = 1, chased = false} = {}){
   const gap = (n.wk - s.wk) * 7 + n.d - s.d;
   if (gap >= 2) return {mode: "move", idx: i, text: "Do it next, on your rest day. That puts you right back on schedule."};
   if (n.b2b && isLong(s)) return {mode: "swap", idx: i + 1, text: "Do the full one next in place of the shorter second day. The big day is the one that counts."};
+  if (n.k === "aNav") return {mode: "swap", idx: i + 1, text: "Do the long ruck next, in place of land navigation. The ruck is the one that counts."};
   const easyNext = (n.k === "lss" || n.k === "lssMi") && !n.long && !n.deload;
   if (STRENGTH.has(s.k)){
     if (easyNext) return {mode: "combine", idx: i + 1, text: "A harder day next: the missed strength work, then a short easy run later. Both boxes ticked."};
@@ -570,13 +590,16 @@ function catchUp(list, i, {injury, streak = 1, chased = false} = {}){
      at: when the plan was last restarted; older missed workouts are no longer chased
    Without a saved route it comes straight from the baseline. Once the plan is adjusted it is saved in the profile, so
    changing the date or your numbers never moves you to a different place in the plan.
-   The phases always run in order. The easy "hold" stretch before the taper shrinks when you fall behind and grows when
-   you're ahead. The last 7 days before SFAS are always the taper. */
+   The phases always run in order. The easy "hold" stretch before the ending shrinks when you fall behind and grows when
+   you're ahead. The last 7 days before SFAS are always the taper, or week 8 of the Army's plan.
+   The Army's plan starts by the calendar, 8 weeks out. If the ruck phase isn't finished, its last weeks are dropped, but
+   only once you've done its first 7 weeks (rucks of about 10 miles): that's more than the Army's own first phase asks for.
+     army: the Army week to start from (only when the date moved after those weeks had begun) */
 const REM = {rem: true};
 const span = (b, from, to, o) => Array.from({length: Math.max(0, to - from + 1)}, (_, i) => o ? [b, from + i, o] : [b, from + i]);
 function routeOf(P, a, tests){
   if (P.route) return P.route;
-  const weeks = a.plan.filter(b => b.k !== "hold" && b.k !== "taper").flatMap(b => span(b.k, BLOCKS[b.k].full - b.weeks + 1, BLOCKS[b.k].full));
+  const weeks = a.plan.filter(b => !["hold", "taper", "army"].includes(b.k)).flatMap(b => span(b.k, BLOCKS[b.k].full - b.weeks + 1, BLOCKS[b.k].full));
   const again = tests.filter(t => t.repeat).length, at = weeks.findIndex(w => w[0] === "cap" && w[1] === 12);
   for (let r = 0; r < again; r++) weeks.splice(at + 1, 0, ...span("cap", 9, 12, REM));
   return {weeks, sync: {i: 0, from: ymd(a.start), wk: 1}};
@@ -593,13 +616,38 @@ function livePlan(P, sessions, tests, today = todayD()){
   const holdList = n => Array.from({length: n}, (_, i) => holdWeek(i + 1).map(s => ({...s, block: "hold", tw: i + 1, wk: coreWeeks + i + 1, deload: (i + 1) % 4 === 0}))).flat();
   const gone = Math.max(0, Math.floor(days(from, today) / 7)), calWeek = w0 + gone;
   const inCore = idx < core.length, out = {a, route, core, idx, calWeek, inCore};
-  if (!a.target) return {...out, list: [...core, ...taper(coreWeeks + 1)], weeks: coreWeeks + 1, short: 0, spare: 0};
+  const army = endKey(P) === "army", E = army ? 8 : 1;
+  const armyWeeks = (a0, a1, wk) => span("army", a0, a1).flatMap(([, tw], i) => armyWeek(tw).map(s => ({...s, block: "army", tw, wk: wk + i, deload: tw % 4 === 0})));
+  if (!a.target) return {...out, list: [...core, ...(army ? armyWeeks(1, 8, coreWeeks + 1) : taper(coreWeeks + 1))], weeks: coreWeeks + E, short: 0, spare: 0};
   const avail = Math.floor(days(from, a.target) / 7), left = days(today, a.target), weeksLeft = avail - gone, weeks = Math.max(1, w0 - 1 + avail);
   /* Taper: once started it is finished; it starts by the calendar, whatever is left undone. */
   const counted = sessions.filter(x => x.counts).sort((x, y) => (x.completedAt || "").localeCompare(y.completedAt || ""));
   let t = 0; if (left <= 14) while (t < counted.length && counted[counted.length - 1 - t].block === "taper") t++;
   const coreLeft = inCore ? coreWeeks - core[idx].wk + 1 : 0;
-  const short = inCore ? Math.max(0, coreLeft + 1 - weeksLeft) : 0, spare = Math.max(0, weeksLeft - 1 - coreLeft);
+  const short = inCore ? Math.max(0, coreLeft + E - weeksLeft) : 0, spare = Math.max(0, weeksLeft - E - coreLeft);
+  if (army && t === 0){
+    const a0 = route.army || 1, before = n => [...core, ...holdList(weeks + 60)].slice(0, n), last8 = wk => armyWeeks(8, 8, wk);
+    const mine = x => x && x.block === "army" && (x.completedAt || "") > (route.at || "");
+    let n = 0, n8 = 0; while (mine(counted[counted.length - 1 - n])){ if (counted[counted.length - 1 - n].tw === 8) n8++; n++; }
+    if (n > 0){                                                             // under way: go by what's done, but the last 7 days are always week 8
+      const pre = before(idx - n), base = pre.length ? pre[pre.length - 1].wk : 0, all = armyWeeks(a0, 7, base + 1), at = n - n8;
+      const c = all[at] ? all[at].tw : 8, stop = n8 || left <= 7;
+      const seq = stop ? all.slice(0, at) : all.filter((s, i) => i < at || s.tw <= Math.max(c, c + weeksLeft - 2));
+      const list = [...pre, ...seq], end8 = last8((list.length ? list[list.length - 1].wk : 0) + 1);
+      return {...out, inCore: false, army: true, armyAt: c, armyDone: n, army8: n8 > 0, list: [...list, ...end8], weeks, short: 0, spare: 0};
+    }
+    const wk0 = inCore ? core[idx].wk : 0, ready = inCore ? core.slice(idx).find(s => s.block === "out" && s.tw >= 8) : null;
+    let off = inCore ? Math.min(coreLeft, Math.max(0, weeksLeft - 8, ready ? ready.wk - wk0 : coreLeft)) : 0;
+    if (inCore && off === 0 && core.length - idx <= 3 && weeksLeft >= 7) off = coreLeft;      // a few sessions from the end: finish them first
+    const h0 = holdList(weeks + 60), o = !inCore && h0[idx - core.length] ? h0[idx - core.length].tw - 1 : 0;
+    const wait = Math.max(0, weeksLeft - 8 - coreLeft), fit = Math.min(8, weeksLeft - off - (off === coreLeft ? wait : 0));
+    if (left > 7 && (fit >= 3 || route.army && fit >= 1)){
+      const pre = inCore ? (off < coreLeft ? core.filter((s, i) => i < idx || s.wk < wk0 + off) : core.concat(holdList(wait)))
+        : wait > 0 ? [...core, ...holdList(o + wait)] : before(idx);
+      const base = pre.length ? pre[pre.length - 1].wk : 0, seq = armyWeeks(a0, Math.min(7, a0 + fit - 2), base + 1);
+      return {...out, list: [...pre, ...seq, ...last8((seq.length ? seq[seq.length - 1].wk : base) + 1)], weeks, short, spare, cut: inCore ? coreLeft - off : 0, fit};
+    }
+  }
   if (t > 0 || left <= 7) return {...out, inCore: false, list: [...[...core, ...holdList(weeks + 60)].slice(0, idx - t), ...taper(weeks)], weeks, short, spare};
   let hold = spare;
   if (!inCore){ const h = holdList(weeks + 60), o = h[idx - core.length] ? h[idx - core.length].tw - 1 : 0; hold = o + Math.max(1, weeksLeft - 1); }
@@ -631,6 +679,8 @@ function redoOptions(live, sessions){
     why: "The book's advice when you couldn't finish a long run or ruck, or the work has got ahead of you.", route: mk(span(b, start, useLast ? tw : tw - 1, clean))});
   return out;
 }
+/* With the date kept, would the Army's weeks start before any of this got done? */
+const swallowed = (L, o, bench) => !!L.cut && (L.list[L.idx].block === "army" || !!bench && !L.list.slice(L.idx).some(s => s.k === "bench" && s.b === bench));
 /* The book's answer to a missed benchmark. */
 function retestOption(live, type){
   const {route: {weeks}, core} = live; let at = -1; core.slice(0, live.idx).forEach(s => { if (s.k === "bench" && s.b === type) at = s.wi; });
@@ -638,7 +688,7 @@ function retestOption(live, type){
   const add = type === "cap" ? span("cap", 9, 12, REM) : type === "vel" ? [["rest", 1], ...span("vel", 9, 17)] : span("out", 13, 17);
   if (type === "out") add.unshift(["out", 18]);
   const wi = live.inCore ? core[live.idx].wi : weeks.length, k = live.inCore ? live.idx - core.findIndex(s => s.wi === wi) : 0;
-  if (!live.inCore && live.idx !== core.length) return null;               // in the taper, or already into the hold weeks
+  if (live.army || !live.inCore && live.idx !== core.length) return null;               // in the taper, or already into the hold weeks
   const past = [...weeks.slice(0, wi), ...(k ? [[weeks[wi][0], weeks[wi][1], {...(weeks[wi][2] || {}), take: k}]] : [])];
   return {key: "retest", weeks: add.length, title: {cap: "Do the remedial block, then retest", vel: "Take a week off, go back to week 9, retest", out: "Recover, repeat the last block, retest"}[type],
     why: {cap: "3 weeks of mile repeats and more running, then the 6-mile test again. The book says to repeat this until you pass.", vel: "What the book says to do after a missed 20-mile run.", out: "The book's rule for a long ruck you couldn't finish."}[type],
@@ -652,9 +702,10 @@ const withRoute = (P, r, live, today) => {
 /* A new SFAS date: keep your place. Phases you haven't started get longer or shorter if the time calls for it. */
 function moveDate(P, live, target, today = todayD()){
   const {route, core, idx, inCore} = live;
+  if (live.army) return moveInArmy(P, live, target, today);
   if (!inCore) return {...P, target, route: {...route}};
   const wi = core[idx].wi, weeks = route.weeks.slice(), start = parseYmd(route.sync.from);
-  const room = Math.floor(days(start, parseYmd(target)) / 7) - Math.max(0, Math.floor(days(start, today) / 7)) - 1, ruckOk = +P.ruckMi >= 10 && +P.ruckLb >= 35;
+  const room = Math.floor(days(start, parseYmd(target)) / 7) - Math.max(0, Math.floor(days(start, today) / 7)) - BLOCKS[endKey(P)].full, ruckOk = +P.ruckMi >= 10 && +P.ruckLb >= 35;
   for (const [b, min] of [["vel", 5], ["out", 9]]){
     const at = weeks.findIndex((w, i) => i > wi && w[0] === b); if (at < 0 || weeks.slice(0, at).some(w => w[0] === b)) continue;
     const need = weeks.length - wi; let first = weeks[at][1];
@@ -662,6 +713,27 @@ function moveDate(P, live, target, today = todayD()){
     else if (need < room && b === "vel" && first > 1) weeks.splice(at, 0, ...span(b, first - Math.min(room - need, first - 1), first - 1));
   }
   return {...P, target, route: {...route, weeks}};
+}
+/* A later date once the Army's weeks have begun: write down what's done, then count its weeks back from the new date.
+   More than 8 weeks away: hold, then all 8 again. Fewer: repeat a week or two, never skip ahead. */
+function moveInArmy(P, live, target, today){
+  const {route, core, list, idx, armyAt: c, armyDone: n} = live, e = ((days(parseYmd(route.sync.from), today) % 7) + 7) % 7, from = plusDays(today, -e);
+  const room = Math.floor(days(from, parseYmd(target)) / 7);
+  if (room <= 9 - c && !live.army8 || target <= P.target) return {...P, target, route: {...route}};
+  const p0 = idx - n, past = [];
+  if (p0 >= core.length) past.push(...route.weeks);
+  else if (p0 > 0){ const wi = core[p0 - 1].wi, [b, tw, o] = route.weeks[wi]; past.push(...route.weeks.slice(0, wi), [b, tw, {...(o || {}), take: core.slice(0, p0).filter(s => s.wi === wi).length}]); }
+  let prev = null;
+  list.slice(Math.min(p0, core.length), idx).forEach((s, i) => { if (i + Math.min(p0, core.length) < p0 || s.block === "army"){
+    if (prev && prev[0] === s.block && prev[1] === s.tw) prev[2].take++; else past.push(prev = [s.block, s.tw, {take: 1}]); } });
+  return {...P, target, route: {weeks: past, sync: {i: past.length, from: ymd(from), wk: live.calWeek}, at: new Date().toISOString(), army: room > 8 ? 1 : Math.max(1, Math.min(9 - room, c))}};
+}
+/* Switching an older plan to the Army ending. Your place and everything before it stay the same. */
+function armyOffer(P, live, sessions, tests, today = todayD()){
+  if (P.ending === "army" || live.list[live.idx] && live.list[live.idx].block === "taper") return null;
+  const np = {...P, ending: "army", route: live.route}, L = livePlan(np, sessions, tests, today);
+  if (P.target && !L.fit) return P.target && L.short ? {np, L, later: ymd(plusDays(parseYmd(P.target), 7 * L.short))} : null;
+  return {np, L, later: L.short ? ymd(plusDays(parseYmd(P.target), 7 * L.short)) : null};
 }
 /* New numbers never move your place in the plan, so pin the route first. */
 const setNumbers = (P, live, nums) => ({...P, ...nums, route: live.route});
@@ -730,6 +802,7 @@ function buildOne(s0, P, injury, sleep){
     if (s.k === "r800" || s.k === "mr") s = {...s, reps: s.reps.map(r => Math.max(2, r - 1))};
     if (s.k === "tempo") s = {...s, mi: s.mi.map(m => Math.max(2, m - 1))};
     if (s.k === "hill" || s.k === "peggy") s = {...s, min: s.min.map(m => Math.round(m * 0.8))};
+    if (s.k === "aCirc") s = {...s, less: 1};
   }
   if ((band === "poor" || s.ease) && LONG.has(s.k) && !s.taper) s = {...s, mi: Math.max(2, Math.round(s.mi * 0.75))};
   const swapped = band === "poor" && (HARD.has(s.k) || s.k === "bench");
@@ -859,6 +932,36 @@ function buildOne(s0, P, injury, sleep){
     case "ruck": title = s.after ? "Easy ruck" : s.b2b ? "Long ruck, day two" : "Long ruck"; warm = W.ruck; cool = C.ruck; mainT = "Ruck";
       main.push(item("Ruck", `${s.mi} mi @ ${s.lb} lb`, s.after ? "Easy pace, light pack. Shake out the legs after the 20-miler." : `Distance first, pace second. Hilly ground if you have it.${s.b2b ? " Back-to-back with yesterday." : ""}`,
         nSets(Math.ceil(s.mi / 4), i => S(`Miles ${i * 4 + 1}–${Math.min(s.mi, i * 4 + 4)}`, {distance: Math.min(s.mi, i * 4 + 4) - i * 4, weight: s.lb})), "Long ruck")); break;
+    /* ----- the Army's last 8 weeks ----- */
+    case "aLift": { const w = ARMY[s.tw], [l, n, reps, slow] = w.lift, pct = slow ? .7 : [, , , , .8, .775, .75][reps], late = s.tw > 4;
+      title = `Strength: ${NAMES[l].toLowerCase()}, then an easy run`; warm = W.lift; cool = C.lift; extraT = "Later today";
+      if (!injury) main.push(item("Vertical jump and land", `${w.jump[0]} × ${w.jump[1]}`, "Jump high, land softly and hold it. Rest fully.", nSets(w.jump[0], S(`${w.jump[1]} reps`, {reps: w.jump[1]}))));
+      main.push(item(NAMES[l], `${n} × ${reps} @ ${Math.round(pct * 1000) / 10}%`, slow ? "Take 5 seconds on the way down, every rep. Rest 2–5 min." : "Rest 2–5 min. Every rep clean.", nSets(n, lift(String(reps), l, pct))));
+      [["Inverted or strap row", w.row], [late ? "Dumbbell bench press" : "One-arm dumbbell overhead press", w.press], [late ? "Lat pulldown" : "One-arm lat pulldown", w.pull]].forEach(([x, r]) => main.push(item(x, `3 × ${r}`, !late && x.startsWith("One") ? "Each arm." : "", nSets(3, S(`${r} reps`, {reps: r})))));
+      main.push(item(late ? "One-arm farmer's carry" : "Farmer's carry", "3 × 50 yd", late ? "Heavy, each side. Don't lean." : "Heavy, tall posture.", nSets(3, S("50 yd", {distance: 50 / 1760}))));
+      extra.push(injury ? item("Easy bike or row (Zone 2)", `${w.run * 10} min`, "Low-impact while injury mode is on.", DONE({time: w.run * 600}), "Bike or row") : item("Easy run", `${w.run} mi`, "In the evening, or a few hours after lifting.", DONE({distance: w.run}), "Easy run")); break; }
+    case "aRuck": case "aLong": { const w = ARMY[s.tw], big = s.k === "aLong", hm = r => { const m = Math.round(r * s.mi); return `${Math.floor(m / 60)}:${pad(m % 60)}`; };
+      title = big ? "Long ruck" : "Ruck + calisthenics"; warm = W.ruck; cool = C.ruck; mainT = "Ruck"; extraT = "Calisthenics";
+      main.push(item("Ruck", `${s.mi} mi @ ${s.lb} lb`, `${hm(s.road)} or faster on road${s.cross ? `, ${hm(s.cross)} cross-country` : ""} (hours:minutes). ${s.lb} lb before water. Carry a training rifle or a 10 lb sledgehammer. No running.`,
+        nSets(Math.ceil(s.mi / 4), i => S(`Miles ${i * 4 + 1}–${Math.min(s.mi, i * 4 + 4)}`, {distance: Math.min(s.mi, i * 4 + 4) - i * 4, weight: s.lb})), big ? "Long ruck" : "Ruck"));
+      const tot = (x, r, d) => item(x, `${r} total`, d || "", DONE({reps: r}));
+      if (!big) extra.push(...(w.cal ? [tot("Weighted push-ups", w.cal[0], "Split all of these into as many sets as you need."), tot("Push-ups", w.cal[1]), tot("Slow-lowering pull-ups", 25, "Take about 5 seconds on the way down."), tot("Band pull-aparts", w.cal[2]), tot("Alternating V-ups", 60)]
+        : [item("Push-ups", `${w.cal2[0]} × 60 s`, "Split the pull-ups and sit-ups into as many sets as you need.", nSets(w.cal2[0], S("60 s", {time: 60}))), tot("Pull-ups", w.cal2[1]), tot("Band pull-aparts", 100), tot("Sit-ups", w.cal2[2])])); break; }
+    case "aCirc": case "aTest": { const w = ARMY[s.tw], test = s.k === "aTest", one = s.tw < 5, cut = s.less || 0;
+      const circuit = [item("Circuit, part 1", "10–15 min", one ? "10 rows, 10 goblet squats, one-arm carry 50 yards each side, split squat hold 30 seconds each side." : "10 kettlebell swings, 10 rows, 10 toes-to-bar, 5 overhead lunges each leg.", DONE({time: 900}), one ? "Circuit 1A" : "Circuit 2A"),
+        item("Circuit, part 2", "10–15 min", one ? "10 overhead presses, 10 Cuban presses, 6 glute bridge walkouts, 10 Pallof presses." : "10 squat-to-presses, 3-way plank 30 seconds each position, 10 step-ups, sled push and pull 25 yards each.", DONE({time: 900}), one ? "Circuit 1B" : "Circuit 2B")];
+      const rope = w.rounds ? item("Sprint + rope climb", `${w.rounds} rounds`, "Every 2 minutes: sprint 100 m, then climb a 15-foot rope once. Rest for whatever is left.", nSets(w.rounds, i => S(`Round ${i + 1}`))) : item("Rope climb", w.rope, "15-foot rope.");
+      const amrap = "Circuits: as many rounds as you can at 80–90% effort. Pick weights that let you get 5 to 9 rounds in 15 minutes.";
+      if (test){ title = "Fitness test + circuit"; mainT = "Test"; extraT = "Later today: circuit"; warm = W.fast; cool = C.run;
+        main.push(item("Hand-release push-ups", "2 min", "Minimum 28, goal 48."), item("Plank", "max hold", "Goal 3:35."), item("2-mile run", "all out", "Minimum 15:12, goal 13:30.", DONE({distance: 2})), item("Pull-ups", "max reps", "Strict. Minimum 6, goal 14."), rope);
+        extra.push(...circuit); why = "Save your results under Tests. " + amrap; }
+      else { title = "Circuit, rope climb, intervals"; mainT = "Circuit + rope"; extraT = "Run"; warm = W.se; cool = C.run; main.push(...circuit, rope); why = amrap;
+        const [a, b] = w.int, q = Math.max(2, a - cut), t4 = pace > 0 ? pace * .2485 * .95 : 0;
+        extra.push(item("Easy run", "1 mi", "", DONE({distance: 1})), item("400 m repeats", `${q} × 400 m`, `Hard but even${t4 ? `, about ${fmtMin(t4)} each` : ""}. Jog or walk between.`, nSets(q, i => S(`#${i + 1}`, {distance: .2485, time: t4 ? Math.round(t4 * 60) : null}))));
+        if (b) extra.push(item("800 m repeats", `${b} × 800 m`, "Hard but even.", nSets(b, i => S(`#${i + 1}`, {distance: .5}))));
+        extra.push(item("Easy run to finish", "1 mi", "", DONE({distance: 1}), "Easy run")); } break; }
+    case "aNav": title = "Recovery: land navigation"; mainT = "Land navigation"; warm = [item("Easy walk", "5 min")]; cool = C.run;
+      main.push(item("Land navigation practice", "easy pace", "Map and compass, on foot. Only water and food in your ruck.")); break;
     case "bench": {
       const B = {cap: ["Benchmark: 6-mile run", "6 mi", "Road or flat trail. Goal: 60 minutes or less.", 6, null],
                  vel: ["Benchmark: 20-mile trail run", "20 mi", "Off-road, 8 hours or less. Fuel every 30–45 min. Don't blow up early.", 20, null],
@@ -870,12 +973,13 @@ function buildOne(s0, P, injury, sleep){
   }
 
   if (s.block === "taper" && !why) why = "Taper week: short and easy. The fitness is built; arrive rested, fed and with your kit sorted.";
-  if (s.block === "hold" && !why) why = "Holding your fitness until the taper. Steady work, no new peaks.";
+  if (s.block === "hold" && !why) why = "Holding your fitness until the final stretch. Steady work, no new peaks.";
+  if (s.block === "army" && s.tw === 8) why = `Last week. You report 2 to 3 days after it ends. ${why}`.trim();
   /* Injury mode: running and impact work become low-impact cardio of similar length. */
   if (injury && IMPACT.has(s.k) && !swapped){
     const orig = title;
     const mins = {lss: () => mid(s.min[0], s.min[1]), lssMi: () => s.mi * 10, lr: () => Math.min(150, s.mi * 11), fk: () => 50,
-                  sruck: () => Math.min(120, s.mi * 15), ruck: () => Math.min(150, s.mi * 15), bench: () => 45}[s.k];
+                  sruck: () => Math.min(120, s.mi * 15), ruck: () => Math.min(150, s.mi * 15), aRuck: () => Math.min(120, s.mi * 15), aLong: () => Math.min(150, s.mi * 15), aCirc: () => 45, aTest: () => 45, aNav: () => 40, bench: () => 45}[s.k];
     warm = [item("Easy bike or row", "5 min")]; cool = C.bike; extra = [];
     if (s.k === "r800" || s.k === "mr"){
       const k = mid(s.reps[0], s.reps[1]), on = s.k === "r800" ? 3 : 6;
@@ -957,7 +1061,7 @@ function Onboarding({initial, onDone: save, onCancel}){
       h("div", {className: "fields"}, h(Num, {id: "pushups", label: "Push-ups", unit: "reps", value: p.pushups, onChange: set("pushups")}), h(Num, {id: "pullups", label: "Pull-ups", unit: "reps", value: p.pullups, onChange: set("pullups")})))}
   ];
   const isGap = step === steps.length;
-  const base = {...p, start: initial.start || ymd(todayD())};
+  const base = {...p, start: initial.start || ymd(todayD()), ending: "army"};
   const a = isGap ? analyse(base) : null;
   const next = () => {
     const ok = steps[step].ok();
@@ -965,7 +1069,7 @@ function Onboarding({initial, onDone: save, onCancel}){
     setErr("");
     if (step < steps.length - 1) return setStep(step + 1);
     const prof = {...base, keep: false}, res = analyse(prof);
-    if (res.fits) onDone(prof, {kind: "ok", text: res.hold ? `You're on track: a ${res.planWeeks}-week plan. You finish the hard phases ${res.hold} week${res.hold === 1 ? "" : "s"} early and hold your fitness until the taper.` : `You're on track: a ${res.planWeeks}-week plan ending on your SFAS date.`});
+    if (res.fits) onDone(prof, {kind: "ok", text: res.hold ? `You're on track: a ${res.planWeeks}-week plan. You finish the hard phases ${res.hold} week${res.hold === 1 ? "" : "s"} early, hold your fitness, then do the Army's last 8 weeks.` : `You're on track: a ${res.planWeeks}-week plan ending on your SFAS date.`});
     else setStep(steps.length);
   };
   const back = () => { setErr(""); if (step === 0) onCancel && onCancel(); else setStep(step - 1); };
@@ -1145,16 +1249,16 @@ function AdjustSheet({P, live, sessions, tests, onApply, onClose}){
   useEffect(() => { const esc = e => e.key === "Escape" && onClose(); document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc); }, []);
   const latest = [...tests].sort((x, y) => (y.date || "").localeCompare(x.date || ""))[0];
   const retest = latest && latest.passed === false && !latest.repeat && !latest.handled ? retestOption(live, latest.type) : null;
-  const options = [retest, ...redoOptions(live, sessions)].filter(Boolean);
+  const options = [retest, ...redoOptions(live, sessions)].filter(Boolean), offer = armyOffer(P, live, sessions, tests, today);
   const say = L => L.short ? `Leaves you ${wksT(L.short)} short of finishing the plan.` : `Fits. ${L.spare ? `${wksT(L.spare)} to spare.` : "No weeks to spare."}`;
   const opt = o => {
     const np = withRoute(P, o.route, live, today), L = livePlan(np, sessions, tests, today);
-    const later = L.short && P.target ? ymd(plusDays(parseYmd(P.target), 7 * L.short)) : null, moved = later && moveDateOnly(np, later);
+    const later = L.short && P.target ? ymd(plusDays(parseYmd(P.target), 7 * L.short)) : null, moved = later && moveDateOnly(np, later), lost = swallowed(L, o, retest && retest === o ? latest.type : null);
     return h("div", {className: "opt", key: o.key}, h("b", null, o.title), h("p", null, o.why),
       h("p", {className: L.short ? "bad" : "ok"}, L.short ? `There isn't room for this before ${nice(parseYmd(P.target))}.` : `Your SFAS date stays. You'd have ${wksT(L.spare)} to spare.`),
       later ? h("div", {className: "row"},
           h("button", {className: "primary go", onClick: () => onApply(moved, `${o.title}: done. SFAS moved to ${nice(parseYmd(later))}.`)}, `Do it, move SFAS to ${short(later)}`),
-          h("button", {className: "secondary", onClick: () => onApply(np, `${o.title}: done. Your date stays, so you're ${wksT(L.short)} short.`)}, "Do it, keep my date"))
+          !lost && h("button", {className: "secondary", onClick: () => onApply(np, `${o.title}: done. Your date stays, so you're ${wksT(L.short)} short.`)}, "Do it, keep my date"))
         : h("button", {className: "secondary", onClick: () => onApply(np, `${o.title}: done. SFAS date unchanged.`)}, "Do it"));
   };
   const d = parseYmd(date), okDate = d && d > today, preview = okDate && date !== P.target ? livePlan(moveDate(P, live, date, today), sessions, tests, today) : null;
@@ -1171,6 +1275,7 @@ function AdjustSheet({P, live, sessions, tests, onApply, onClose}){
       h("header", null, h("h2", null, "Adjust plan"), h("button", {className: "x", "aria-label": "Close", onClick: onClose}, "×")),
       h("p", {className: "sub"}, "Your log is kept whatever you change, and you can undo it."),
       options.length > 0 && h("section", null, h("h3", null, retest ? "Missed the benchmark, or had a bad week?" : "Had a bad week?"), options.map(opt)),
+      offer && h("section", null, h("h3", null, "Add the Army's last 8 weeks"), h(ArmyCard, {P, offer, onApply})),
       h("section", null, h("h3", null, "Move your SFAS date"),
         h("div", {className: "row"}, h("input", {type: "date", id: "adj-date", "aria-label": "SFAS date", min: ymd(plusDays(today, 1)), value: date, onChange: e => setDate(e.target.value)})),
         h("div", {className: "row"}, [1, 2, 4].map(w => h("button", {key: w, className: "chip", onClick: () => push(w)}, `+${wksT(w)}`)), fit && fit !== date && h("button", {className: "chip", onClick: () => setDate(fit)}, `First date that fits: ${short(fit)}`)),
@@ -1184,6 +1289,18 @@ function AdjustSheet({P, live, sessions, tests, onApply, onClose}){
         err && h("p", {className: "bad", role: "alert"}, err),
         h("div", {className: "row"}, h("button", {className: "primary go", onClick: saveN}, "Save numbers"), h("button", {className: "secondary", onClick: heavy}, "Weights too heavy: drop 10%")))));
 }
+/* Shown when the Army's weeks don't fit an older plan as it stands. Nothing changes until a button is pressed. */
+function ArmyCard({P, offer, onApply}){
+  const {np, L, later} = offer, yes = "The Army's last 8 weeks are in your plan.";
+  return h(React.Fragment, null,
+    h("p", null, later ? `They need ${wksT(L.short)} more than you have before ${nice(parseYmd(P.target))}.` : `Your plan would end with ${!L.fit || L.fit === 8 ? "all 8" : L.fit + " of the 8"} weeks. Your SFAS date stays.`),
+    later && L.cut > 0 && h("p", null, `Or keep your date and skip the last ${wksT(L.cut)} of ruck training${L.list.some((s, i) => i >= L.idx && s.k === "bench" && s.b === "out") ? "" : ", including the 20-mile ruck"}.${L.fit < 8 ? ` You'd get ${L.fit} of the Army's 8 weeks.` : ""}`),
+    h("div", {className: "row"},
+      later ? h("button", {className: "primary go", onClick: () => onApply(moveDateOnly(np, later), `${yes} SFAS moved to ${nice(parseYmd(later))}.`)}, `Add them, move SFAS to ${short(later)}`)
+        : h("button", {className: "primary go", onClick: () => onApply(np, yes)}, "Add them"),
+      later && L.cut > 0 && h("button", {className: "secondary", onClick: () => onApply(np, `${yes} SFAS date unchanged.`)}, "Add them, keep my date"),
+      !P.ending && h("button", {className: "secondary", onClick: () => onApply({...P, ending: "taper", route: L.route}, "No change. You can add them later under Adjust plan.")}, "Not now")));
+}
 const moveDateOnly = (P, target) => ({...P, target});
 
 function Progress({live, sess, onAdjust}){
@@ -1194,9 +1311,10 @@ function Progress({live, sess, onAdjust}){
   const whole = Math.max(1, end - a.start), tpos = Math.max(0, Math.min(100, (today - a.start) / whole * 100));
   const toGo = Math.max(0, Math.floor(days(today, end) / 7));
   const cur = sess || list[list.length - 1], B = BLOCKS[cur.block];
-  const core = cur.block !== "hold" && cur.block !== "taper", diff = calWeek - cur.wk;
+  const core = cur.block !== "hold" && cur.block !== "taper" && cur.block !== "army", diff = calWeek - cur.wk;
   const wks = n => `${n} week${n === 1 ? "" : "s"}`;
   const cal = lack > 0 ? null
+    : cur.block === "army" ? (diff > 0 ? `You're ${wks(diff)} behind the calendar. Don't double up: the last week before SFAS is always the lighter one.` : "In the Army's final stretch, and on time for SFAS.")
     : !core ? "Hard phases done, and on time for SFAS."
     : diff > 0 ? `You're ${wks(diff)} behind the calendar. Your plan's spare weeks cover it, so you're still on time for SFAS.`
     : diff < -1 ? `You're ${wks(-diff - 1)} ahead of the calendar.` : "Right on schedule.";
@@ -1208,7 +1326,8 @@ function Progress({live, sess, onAdjust}){
       h("i", {style: {width: pct + "%"}}), h("em", {style: {left: tpos + "%"}, title: "Today"})),
     h("div", {className: "ends"}, h("span", null, `Start ${short(ymd(a.start))}`), h("span", null, `${Math.round(pct)}% done`), h("span", null, `SFAS ${short(ymd(end))}`)),
     cal && h("p", {className: "cal"}, cal),
-    lack > 0 && h("p", {className: "sleepnote poor", role: "status"}, `Not on track: you need ${wks(lack)} more than you have before SFAS. Don't double up to catch up. Protect the long run or ruck every week, or move your date.`),
+    lack > 0 && live.cut > 0 && h("p", {className: "sleepnote fair", role: "status"}, `The Army's weeks start ${live.fit} weeks before SFAS, so your plan skips the last ${wks(live.cut)} of ruck training. To do it all, move your date ${wks(lack)} later.`),
+    lack > 0 && !live.cut && h("p", {className: "sleepnote poor", role: "status"}, `Not on track: you need ${wks(lack)} more than you have before SFAS. Don't double up to catch up. Protect the long run or ruck every week, or move your date.`),
     h("button", {className: "secondary adj", onClick: onAdjust}, "Adjust plan"));
 }
 
@@ -1324,6 +1443,7 @@ function Tests({live, tests, sess, missed, onAdjust}){
       return h("div", {className: "test", key: k},
         h("div", {className: "hd"}, h("h3", null, label), h("span", {className: "q " + (ok ? "good" : t ? "poor" : "")}, ok ? "Passed" : t ? (t.time ? "Missed" : "No result") : "To do")),
         next && h("p", null, `${t ? "Retest" : "Planned"} in week ${next.wk}${next.wk === cur.wk ? ", this week" : ""}.`),
+        k === "out" && !t && !next && (live.army || live.cut > 0) && h("p", null, "Not in your plan: the Army's last 8 weeks come first."),
         tries.map(x => h("p", {key: x.id}, `${nice(parseYmd(x.date))}: ${x.time ? fmtSec(x.time) + ", " : ""}${x.passed ? "passed" : x.time ? "missed" : "no result"}`)));
     }),
     missed && h("button", {className: "secondary adj", onClick: onAdjust}, "Adjust plan"),
@@ -1420,7 +1540,12 @@ function App(){
   const [sleepStatus, setSleepStatus] = useState(""), [gOpen, setGOpen] = useState(false);
   const [editing, setEditing] = useState(false), [hist, setHist] = useState(null), [pending, setPending] = useState(null);
   const reload = async banner => {
-    const [profile, sessions, exercises, meta, backend, sleep, garmin, tests, nudge] = await Promise.all([Data.get("profile", "me"), Data.all("sessions"), Data.distinct("sets", "exercise"), Data.get("meta", "ui"), Data.backend(), Data.get("sleep", ymd(new Date())), Data.get("meta", "garmin"), Data.all("tests"), Data.get("meta", "nudge")]);
+    let [profile, sessions, exercises, meta, backend, sleep, garmin, tests, nudge] = await Promise.all([Data.get("profile", "me"), Data.all("sessions"), Data.distinct("sets", "exercise"), Data.get("meta", "ui"), Data.backend(), Data.get("sleep", ymd(new Date())), Data.get("meta", "garmin"), Data.all("tests"), Data.get("meta", "nudge")]);
+    /* Plans from before 2.2 get the Army ending by themselves when there's room for all of it. Otherwise the app asks. */
+    if (profile && !profile.ending) try {
+      const o = armyOffer(profile, livePlan(profile, sessions, tests), sessions, tests);
+      if (o && !o.later && (!profile.target || o.L.fit === 8)){ await Data.put("profile", o.np); banner = {kind: "ok", text: "New: your plan now ends with the Army's own last 8 weeks before SFAS. Your place and your date haven't changed.", prof: {...profile, ending: "taper", route: o.L.route}}; profile = o.np; }
+    } catch(e){}
     setSt({loaded: true, profile: profile || null, sessions, tests, exercises: exercises.sort(), banner: banner !== undefined ? banner : (meta && meta.banner) || null, backend, sleep: sleep || null, garmin: garmin && garmin.url ? garmin : null, nudge: (nudge && nudge.key) || "", day: ymd(new Date())});
   };
   useEffect(() => { migrateOld().catch(() => {}).then(() => reload()).catch(() => setSt(s => ({...s, loaded: true}))); }, []);
@@ -1463,6 +1588,8 @@ function App(){
   const lastTest = st.tests.filter(isBench).sort((x, y) => (y.date || "").localeCompare(x.date || ""))[0], missedTest = lastTest && lastTest.passed === false && !lastTest.handled && retestOption(live, lastTest.type);
   const rough = roughPatch(live, st.sessions), nudge = rough && rough.key !== st.nudge ? rough : !injury && newBlock(live, P) && !missedTest ? {up: true} : null;
 
+  const offer = !P.ending ? armyOffer(P, live, st.sessions, st.tests) : null;
+
   /* Say what happened, what's next, and offer to take it back. */
   const nextUp = i => i < list.length ? `Next up: week ${list[i].wk}, day ${list[i].d}.` : "That was the last one.";
   const guarded = fn => async (...args) => {
@@ -1471,7 +1598,7 @@ function App(){
   const skip = guarded(async s => {
     const id = uid(), title = build(s, P, injury, null).title;
     const plan = catchUp(list, s.idx, {injury, streak: s.streak + 1, chased: !!s.makeup});
-    await Data.put("sessions", {id, date: ymd(new Date()), planIndex: s.idx, title, kind: s.k, week: s.wk, day: s.d, counts: plan.mode !== "move", skipped: true, catchup: {mode: plan.mode, idx: plan.idx ?? null}, block: list[s.idx].block, injury, sleepScore: null, completedAt: new Date().toISOString()});
+    await Data.put("sessions", {id, date: ymd(new Date()), planIndex: s.idx, title, kind: s.k, week: s.wk, day: s.d, counts: plan.mode !== "move", skipped: true, tw: list[s.idx].tw, catchup: {mode: plan.mode, idx: plan.idx ?? null}, block: list[s.idx].block, injury, sleepScore: null, completedAt: new Date().toISOString()});
     return {kind: "warn", text: `Skipped: ${title}. ${plan.text}`, undo: id};
   });
   const undo = guarded(async (id, prof) => {
@@ -1493,7 +1620,7 @@ function App(){
   });
   const complete = guarded(async (s, w, checks, testTime, sleepScore) => {
     const date = ymd(new Date()), id = uid();
-    const rec = {id, date, planIndex: s.idx, title: w.title, kind: s.k, week: s.wk, day: s.d, counts: !w.held, block: list[s.idx].block, injury, sleepScore: sleepScore ?? null, completedAt: new Date().toISOString()};
+    const rec = {id, date, planIndex: s.idx, title: w.title, kind: s.k, week: s.wk, day: s.d, counts: !w.held, tw: list[s.idx].tw, block: list[s.idx].block, injury, sleepScore: sleepScore ?? null, completedAt: new Date().toISOString()};
     const sets = [];
     w.secs.forEach(([, items, logged], si) => { if (!logged) return; items.forEach((it, ii) => it.sets.forEach((x, k) => {
       const ok = !!checks[`${si}-${ii}-${k}`];
@@ -1539,13 +1666,14 @@ function App(){
         h(Menu, {backend: st.backend, injury, garmin: !!st.garmin, onGarmin: () => setGOpen(true), onInjury: setInjury, onExport: doExport, onImportFile: importFile, onEdit: () => setAdjust(true),
           onReset: async () => { await Data.clear(); setHist(null); reload(null); }}))),
     h("nav", {className: "tabs", "aria-label": "Pages"}, [["workout", "Workout"], ["progress", "Progress"], ["tests", "Tests"], ["mental", "Mental"]].map(([k, l]) =>
-      h("button", {key: k, "aria-current": tab === k ? "page" : undefined, onClick: () => setTab(k)}, l, k === "progress" && live.short > 0 && h("i", {role: "img", "aria-label": "Not on track"})))),
+      h("button", {key: k, "aria-current": tab === k ? "page" : undefined, onClick: () => setTab(k)}, l, k === "progress" && live.short > 0 && !live.cut && h("i", {role: "img", "aria-label": "Not on track"})))),
     pending && h("div", {className: "banner bad", role: "alertdialog", "aria-label": "Confirm import"},
       h("p", null, `Replace all your data with the backup from ${pending.exportedAt ? nice(new Date(pending.exportedAt)) : "this file"}? This can't be undone.`),
       h("div", {className: "acts"}, h("button", {className: "mini", onClick: () => setPending(null)}, "Cancel"), h("button", {className: "mini do", onClick: confirmImport}, "Replace"))),
     !pending && st.banner && h("div", {className: "banner" + (st.banner.kind === "warn" ? " warn" : st.banner.kind === "bad" ? " bad" : ""), role: "status"},
       h("p", null, st.banner.text), h("div", {className: "acts"}, (st.banner.undo || st.banner.prof) && h("button", {className: "mini", onClick: () => undo(st.banner.undo, st.banner.prof)}, "Undo"), h("button", {className: "x", "aria-label": "Dismiss", onClick: () => setBanner(null)}, "×"))),
-    tab === "workout" && nudge && h("section", {className: "card nudge", role: "status"},
+    tab === "workout" && offer && h("section", {className: "card nudge", role: "status"}, h("b", null, "Add the Army's last 8 weeks?"), h(ArmyCard, {P, offer, onApply: apply})),
+    tab === "workout" && nudge && !offer && h("section", {className: "card nudge", role: "status"},
       nudge.up ? h(React.Fragment, null, h("b", null, "New block: raise your numbers?"), h("p", null, `If the last block felt solid, add a little: ${bumps}. If any lift still feels heavy, keep them. That's by the book too.`),
           h("div", {className: "row"}, h("button", {className: "primary go", onClick: () => apply({...setNumbers(P, live, bumped), asked: live.idx}, "Numbers raised. Today's workout already uses them.")}, "Raise them"),
             h("button", {className: "secondary", onClick: () => apply({...P, asked: live.idx}, "Same numbers for this block.")}, "Keep the same")))
