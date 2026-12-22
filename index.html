@@ -164,7 +164,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 .nudge{margin:0 0 14px}.nudge p{margin:0 0 10px;font-size:15px}.nudge b{display:block;font-size:17px;margin-bottom:4px}.nudge .row{display:flex;gap:8px;flex-wrap:wrap}.nudge button{font-size:17px;padding:10px 16px;min-height:46px;flex:1 1 auto}
 .test{padding:14px 0;border-top:1px solid var(--line)}.test:first-of-type{border-top:0;padding-top:0}
 .test .hd{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.test h3{font-size:22px;line-height:1.15}
-.test .q{font-weight:600;white-space:nowrap;color:var(--soft)}.test .q.good{color:var(--g)}.test .q.poor{color:var(--r)}
+.test .q{font-weight:600;white-space:nowrap;color:var(--soft)}.test .q.good{color:var(--g)}.test .q.poor{color:var(--r)}.test .q.fair{color:var(--a)}
 .test p b,.mind p b{color:var(--ink);font-weight:600}
 .mind h3{font-size:30px;line-height:1.05}.mind p{margin:8px 0 0}.mind .soft{color:var(--soft);font-size:15px}.mind>.primary,.mind>.secondary{width:100%;margin-top:14px}
 .mind ul{margin:0;padding-left:20px}.mind li{margin-bottom:4px}
@@ -238,7 +238,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 <script>
 {
 const h = React.createElement, {useState, useEffect, useRef} = React;
-const APP_VERSION = "2.0";   // shown in onboarding and the settings menu; bump with every release
+const APP_VERSION = "2.1";   // shown in onboarding and the settings menu; bump with every release
 
 /* =====================================================================
    DATA LAYER. The UI only calls Data.*; swap IDB for a Supabase backend
@@ -1212,15 +1212,18 @@ function Progress({live, sess, onAdjust}){
     h("button", {className: "secondary adj", onClick: onAdjust}, "Adjust plan"));
 }
 
-/* Figures reported from the Army's SFAS Preparation Handbook (June 2025); not read directly, so the card says to check them. Only results actually tested count, never the maxes the plan works from. */
+/* Minimums and goals from the Army's SFAS Preparation Handbook (June 2025), page 2. Only results actually tested count, never the maxes the plan works from. */
 const CHECKS = {
-  run2: {name: "2-mile run", goal: "15:12 or less", max: 912, lo: 480, hi: 2700, eg: "15:05", push: "Never miss a speed day, and do the higher number of repeats while your pace holds."},
-  run5: {name: "5-mile run", goal: "40:00 or less", max: 2400, lo: 1320, hi: 7200, eg: "39:30", push: "Run the longer end of your easy-run times, and protect your speed days."},
-  ruck12: {name: "12-mile ruck, 45 lb", goal: "3:00:00 or less", max: 10800, lo: 5400, hi: 36000, eg: "2:55:00", push: "Never miss the speed ruck or long ruck. Get faster with quick, short steps, not extra weight or extra rucks."},
-  pull: {name: "Pull-ups", goal: "6 or more", min: 6, eg: "8", push: "Do a few easy sets at home on most days, about half your best each time. Stop well before failure."},
-  hrp: {name: "Hand-release push-ups", goal: "28 or more, in 2 minutes", min: 28, eg: "35", push: "Do a few easy sets at home on most days, about half your best each time. Stop well before failure."}
+  run2: {name: "2-mile run", max: 912, best: 810, lo: 480, hi: 2700, eg: "15:05", push: "Never miss a speed day, and do the higher number of repeats while your pace holds."},
+  run5: {name: "5-mile run", max: 2400, best: 2250, lo: 1320, hi: 7200, eg: "39:30", push: "Run the longer end of your easy-run times, and protect your speed days."},
+  ruck12: {name: "12-mile ruck", note: "45 lb pack, plus food, water and gear.", max: 10800, best: 9360, lo: 5400, hi: 36000, eg: "2:55:00", push: "Never miss the speed ruck or long ruck. On long rucks, lengthen your stride and breathe through your nose. Don't add extra weight or extra rucks."},
+  pull: {name: "Pull-ups", min: 6, best: 14, eg: "8", push: "Do a few easy sets at home on most days, about half your best each time. Stop well before failure."},
+  hrp: {name: "Hand-release push-ups", note: "In 2 minutes.", min: 28, best: 48, eg: "35", push: "Do a few easy sets at home on most days, about half your best each time. Stop well before failure."}
 };
 const isBench = t => !!TESTS[t.type];
+const markText = (c, v) => c.min ? String(v) : fmtSec(v);
+/* 0 below the minimum, 1 minimum met, 2 goal met */
+const levelOf = (c, t) => { const v = c.min ? t.reps : t.time, ok = x => c.min ? v >= x : v <= x; return ok(c.best) ? 2 : ok(c.min || c.max) ? 1 : 0; };
 const checkText = t => t.time ? fmtSec(t.time) : `${t.reps} reps`;
 /* Reads a typed result; a two-part ruck time like 2:55 is hours and minutes. Returns NaN if it can't be right. */
 function readCheck(k, str){
@@ -1232,17 +1235,22 @@ function readCheck(k, str){
 }
 function Checks({tests, onAdd}){
   const last = k => tests.filter(t => t.type === "chk-" + k).sort((x, y) => (y.at || "").localeCompare(x.at || ""))[0];
-  const met = Object.keys(CHECKS).filter(k => (last(k) || {}).passed).length;
+  const lv = k => { const t = last(k); return t ? levelOf(CHECKS[k], t) : -1; }, ks = Object.keys(CHECKS), met = ks.filter(k => lv(k) >= 1).length, top = ks.filter(k => lv(k) === 2).length;
   return h("section", {className: "card"},
-    h("h2", null, "SFAS minimums"),
-    h("p", {className: "sub2"}, `${met} of 5 met. Beat these, don't just meet them. Test near the end of a light week. The Army can change them, so check its current SFAS handbook.`),
-    Object.entries(CHECKS).map(([k, c]) => { const t = last(k);
+    h("h2", null, "SFAS standards"),
+    h("p", {className: "sub2"}, `${met} of 5 minimums and ${top} of 5 goals met. Train for the goals: the Army's handbook says the minimums often won't get you selected. Test near the end of a light week.`),
+    Object.entries(CHECKS).map(([k, c]) => { const t = last(k), l = lv(k);
       return h("div", {className: "test", key: k},
-        h("div", {className: "hd"}, h("h3", null, c.name), h("span", {className: "q " + (t ? (t.passed ? "good" : "poor") : "")}, t ? (t.passed ? "Met" : "Not yet") : "To do")),
-        h("p", null, c.goal + (t ? `. You: ${checkText(t)}, ${short(t.date)}` : "")),
-        t && !t.passed && h("p", null, h("b", null, "Push this: "), c.push),
+        h("div", {className: "hd"}, h("h3", null, c.name), h("span", {className: "q " + ["", "poor", "fair", "good"][l + 1]}, ["To do", "Below minimum", "Minimum met", "Goal met"][l + 1])),
+        h("p", null, `Minimum ${markText(c, c.min || c.max)}, goal ${markText(c, c.best)}. ${c.note || ""}`),
+        t && h("p", null, h("b", null, `You: ${checkText(t)}`), `, ${short(t.date)}`),
+        t && l < 2 && h("p", null, h("b", null, "Push this: "), c.push),
         t && days(parseYmd(t.date), todayD()) >= 42 && h("p", null, h("b", null, "Time to retest."), " It's been 6 weeks or more.")); }),
-    met < 5 && h("p", {className: "bench"}, h("b", null, "Got more in you? "), "Add 30 to 60 minutes of easy running, walking or biking later the same day. Not in light weeks, or when something hurts."),
+    h("div", {className: "test"}, h("h3", null, "Also know"),
+      h("p", null, "Army Fitness Test: 400 points with 80 in every event, goal 473."),
+      h("p", null, "Carry your bodyweight on your shoulders 50 meters, goal 100."),
+      h("p", null, "Carry two 50 lb dumbbells 100 meters, goal 200.")),
+    top < 5 && h("p", {className: "bench"}, h("b", null, "Got more in you? "), "Add 30 to 60 minutes of easy running, walking or biking later the same day. Not in light weeks, or when something hurts."),
     h("button", {className: "secondary adj", onClick: onAdd}, "Add a result"));
 }
 function CheckSheet({onSave, onClose}){
@@ -1267,6 +1275,7 @@ function CheckSheet({onSave, onClose}){
 const MIND_DAYS = 10;
 const HABITS = [
   ["twice", "Don't miss twice", "If you miss a day, do something the next day, even 10 easy minutes.", "One bad day is nothing. A row of them is how a bad week starts."],
+  ["why", "Know your why", "Before you train, say or write one line: why you want this.", "It's the first thing the Army's SFAS handbook trains. It's yours, so weather and bad days can't take it."],
   ["pack", "Set it up the night before", "Lay out your clothes, water and shoes or ruck before bed.", "You won't have to talk yourself into it in the morning."],
   ["start", "Start on time", "Pick a start time and be moving within 10 minutes of it, whatever your mood.", "You learn that feeling ready isn't required."],
   ["phone", "Phone away until you're done", "Use it to tick sets, and nothing else.", "Staying with something boring is a skill, and it grows."],
@@ -1282,8 +1291,8 @@ const HABITS = [
 function mindNow(P, today){
   const m = P.mind || {}, d = m.days || {}, had = m.had || [], n = k => (d[k] || []).length;
   const kept = HABITS.filter(([k]) => had.includes(k) || n(k) >= MIND_DAYS && !d[k].includes(today));
-  const cur = HABITS.find(x => !kept.includes(x));
-  return {kept, cur, next: cur && HABITS.slice(HABITS.indexOf(cur) + 1).find(x => !kept.includes(x)), count: cur ? n(cur[0]) : 0, did: !!cur && (d[cur[0]] || []).includes(today)};
+  const left = HABITS.filter(x => !kept.includes(x)), cur = left.find(x => n(x[0])) || left[0];   // finish what's started before opening another
+  return {kept, cur, next: left.find(x => x !== cur), count: cur ? n(cur[0]) : 0, did: !!cur && (d[cur[0]] || []).includes(today)};
 }
 function Mental({P, onSave}){
   const today = ymd(new Date()), {kept, cur, next, count, did} = mindNow(P, today), m = P.mind || {}, d = m.days || {};
@@ -1296,10 +1305,11 @@ function Mental({P, onSave}){
         h("p", {className: "soft"}, count >= MIND_DAYS ? "That's 10 days. Your next habit opens tomorrow." : `${count} of ${MIND_DAYS} days. They don't have to be in a row.`),
         h("button", {className: did ? "secondary" : "primary go", "aria-pressed": did, onClick: toggle}, did ? "Done today ✓" : "I did it today"),
         !did && h("button", {className: "link", onClick: () => onSave({...m, had: [...(m.had || []), cur[0]]})}, "I already do this, give me the next one"))
-      : h("section", {className: "card mind"}, h("h2", null, "All 12 built"), h("p", null, "Keep them going. If one slips, go back to it for a week.")),
+      : h("section", {className: "card mind"}, h("h2", null, `All ${HABITS.length} built`), h("p", null, "Keep them going. If one slips, go back to it for a week.")),
     (kept.length > 0 || next) && h("section", {className: "card mind"},
       kept.length > 0 && h(React.Fragment, null, h("h2", null, "Keep doing"), h("ul", null, kept.map(x => h("li", {key: x[0]}, x[1])))),
       next && h("p", {className: "soft"}, `Up next: ${next[1]}.`)),
+    h("p", {className: "note"}, "Want more? Pages 21 to 53 of the Army's SFAS Preparation Handbook have a weekly mental exercise, about 15 to 30 minutes each."),
     h("p", {className: "note"}, "Pushing through means tired, bored, wet or fed up. Stop for sharp pain, chest pain, dizziness or feeling ill from heat. If your head feels heavy for more than a couple of weeks, talk to someone you trust or a doctor."));
 }
 
@@ -1479,7 +1489,7 @@ function App(){
     const nums = k === "run2" ? {runMin: String(Math.floor(n / 60)), runSec: String(n % 60)} : k === "pull" ? {pullups: String(n)} : null;
     if (nums) await Data.put("profile", setNumbers(P, live, nums));
     setAdding(false);
-    return {kind: passed ? "ok" : "warn", undo: id, prof: nums ? P : null, text: `${c.name}: ${c.min ? n + " reps" : fmtSec(n)}. ${passed ? "That meets the SFAS minimum." : `The minimum is ${c.goal}.`}`};
+    return {kind: passed ? "ok" : "warn", undo: id, prof: nums ? P : null, text: `${c.name}: ${c.min ? n + " reps" : fmtSec(n)}. ${[`The minimum is ${markText(c, c.min || c.max)}.`, `That meets the minimum. The goal is ${markText(c, c.best)}.`, "That meets the goal."][levelOf(c, {time: n, reps: n})]}`};
   });
   const complete = guarded(async (s, w, checks, testTime, sleepScore) => {
     const date = ymd(new Date()), id = uid();
