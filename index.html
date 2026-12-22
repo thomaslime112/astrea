@@ -159,7 +159,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 .adjust p.ok{color:var(--g);font-weight:600;font-size:15px;margin:8px 0}.adjust p.bad{color:var(--r);font-weight:600;font-size:15px;margin:8px 0}
 .adjust input[type=date]{width:100%;max-width:100%;min-width:0;height:52px;-webkit-appearance:none;appearance:none;text-align:left}
 .adjust .primary,.adjust .secondary{font-size:18px;padding:12px 18px;min-height:50px}.adjust .fields{margin-bottom:10px}
-.opt{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}.opt b{font-size:17px}.opt p{margin:4px 0 8px;font-size:15px;color:var(--soft)}
+.adjust .fl{margin:0 0 10px}.adjust input:disabled{opacity:.55}.opt{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}.opt b{font-size:17px}.opt p{margin:4px 0 8px;font-size:15px;color:var(--soft)}
 .chip{font:600 15px Barlow,sans-serif;border-radius:999px;padding:8px 14px;min-height:44px;cursor:pointer;border:1px solid var(--line);background:var(--panel)}
 .nudge{margin:0 0 14px}.nudge p{margin:0 0 10px;font-size:15px}.nudge b{display:block;font-size:17px;margin-bottom:4px}.nudge .row{display:flex;gap:8px;flex-wrap:wrap}.nudge button{font-size:17px;padding:10px 16px;min-height:46px;flex:1 1 auto}
 .test{padding:14px 0;border-top:1px solid var(--line)}.test:first-of-type{border-top:0;padding-top:0}
@@ -238,7 +238,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 <script>
 {
 const h = React.createElement, {useState, useEffect, useRef} = React;
-const APP_VERSION = "2.2";   // shown in onboarding and the settings menu; bump with every release
+const APP_VERSION = "2.3";   // shown in onboarding and the settings menu; bump with every release
 
 /* =====================================================================
    DATA LAYER. The UI only calls Data.*; swap IDB for a Supabase backend
@@ -609,8 +609,21 @@ function expand(route){
   return weeks.flatMap(([b, tw, o = {}], i) => { let ss = (o.rem ? remWeek : WEEKS[b])(tw); if (o.take != null) ss = ss.slice(0, o.take);
     return ss.map(x => ({...x, block: b, tw, wi: i, wk: Math.max(1, sync.wk + i - sync.i), deload: tw % 4 === 0})); });
 }
-function livePlan(P, sessions, tests, today = todayD()){
-  const a = analyse(P), route = routeOf(P, a, tests), from = parseYmd(route.sync.from), core = expand(route);
+/* A pause (basic training, say) is time cut out of the calendar: {from, to} in the profile, `to` being the expected return.
+   Everything below then works on the days that are left. It runs until "I'm back" is pressed, however late that is. */
+const onPause = (P, today = todayD()) => !!P.pause && today >= parseYmd(P.pause.from);
+/* The Monday-to-Sunday style training week a day falls in; coming back late in a week means starting with the next one. */
+const weekStart = (sync, d) => plusDays(d, -Math.max(0, ((days(sync, d) % 7) + 7) % 7));
+const restart = (sync, d) => { const w = weekStart(sync, d); return days(w, d) > 2 ? plusDays(w, 7) : w; };
+function calendar(P, route, today){
+  const target = parseYmd(P.target);
+  if (!P.pause) return {today, target};
+  const sync = parseYmd(route.sync.from), from = parseYmd(P.pause.from), to = parseYmd(P.pause.to), end = today > to ? today : to;
+  const off = Math.max(0, days(from < sync ? sync : weekStart(sync, from), restart(sync, end)));
+  return {today: today < from ? today : from, target: target && plusDays(target, -off)};
+}
+function livePlan(P, sessions, tests, now = todayD()){
+  const a = analyse(P), route = routeOf(P, a, tests), {today, target} = calendar(P, route, now), from = parseYmd(route.sync.from), core = expand(route);
   const idx = sessions.filter(x => x.counts).length, coreWeeks = core[core.length - 1].wk, w0 = route.sync.wk;
   const taper = wk => WEEKS.taper().map(s => ({...s, block: "taper", tw: 1, wk, deload: false}));
   const holdList = n => Array.from({length: n}, (_, i) => holdWeek(i + 1).map(s => ({...s, block: "hold", tw: i + 1, wk: coreWeeks + i + 1, deload: (i + 1) % 4 === 0}))).flat();
@@ -619,7 +632,7 @@ function livePlan(P, sessions, tests, today = todayD()){
   const army = endKey(P) === "army", E = army ? 8 : 1;
   const armyWeeks = (a0, a1, wk) => span("army", a0, a1).flatMap(([, tw], i) => armyWeek(tw).map(s => ({...s, block: "army", tw, wk: wk + i, deload: tw % 4 === 0})));
   if (!a.target) return {...out, list: [...core, ...(army ? armyWeeks(1, 8, coreWeeks + 1) : taper(coreWeeks + 1))], weeks: coreWeeks + E, short: 0, spare: 0};
-  const avail = Math.floor(days(from, a.target) / 7), left = days(today, a.target), weeksLeft = avail - gone, weeks = Math.max(1, w0 - 1 + avail);
+  const avail = Math.floor(days(from, target) / 7), left = days(today, target), weeksLeft = avail - gone, weeks = Math.max(1, w0 - 1 + avail);
   /* Taper: once started it is finished; it starts by the calendar, whatever is left undone. */
   const counted = sessions.filter(x => x.counts).sort((x, y) => (x.completedAt || "").localeCompare(y.completedAt || ""));
   let t = 0; if (left <= 14) while (t < counted.length && counted[counted.length - 1 - t].block === "taper") t++;
@@ -704,8 +717,8 @@ function moveDate(P, live, target, today = todayD()){
   const {route, core, idx, inCore} = live;
   if (live.army) return moveInArmy(P, live, target, today);
   if (!inCore) return {...P, target, route: {...route}};
-  const wi = core[idx].wi, weeks = route.weeks.slice(), start = parseYmd(route.sync.from);
-  const room = Math.floor(days(start, parseYmd(target)) / 7) - Math.max(0, Math.floor(days(start, today) / 7)) - BLOCKS[endKey(P)].full, ruckOk = +P.ruckMi >= 10 && +P.ruckLb >= 35;
+  const wi = core[idx].wi, weeks = route.weeks.slice(), start = parseYmd(route.sync.from), c = calendar({...P, target}, route, today);
+  const room = Math.floor(days(start, c.target) / 7) - Math.max(0, Math.floor(days(start, c.today) / 7)) - BLOCKS[endKey(P)].full, ruckOk = +P.ruckMi >= 10 && +P.ruckLb >= 35;
   for (const [b, min] of [["vel", 5], ["out", 9]]){
     const at = weeks.findIndex((w, i) => i > wi && w[0] === b); if (at < 0 || weeks.slice(0, at).some(w => w[0] === b)) continue;
     const need = weeks.length - wi; let first = weeks[at][1];
@@ -716,17 +729,59 @@ function moveDate(P, live, target, today = todayD()){
 }
 /* A later date once the Army's weeks have begun: write down what's done, then count its weeks back from the new date.
    More than 8 weeks away: hold, then all 8 again. Fewer: repeat a week or two, never skip ahead. */
-function moveInArmy(P, live, target, today){
-  const {route, core, list, idx, armyAt: c, armyDone: n} = live, e = ((days(parseYmd(route.sync.from), today) % 7) + 7) % 7, from = plusDays(today, -e);
-  const room = Math.floor(days(from, parseYmd(target)) / 7);
-  if (room <= 9 - c && !live.army8 || target <= P.target) return {...P, target, route: {...route}};
+/* (Everything done so far, written down as route weeks.) */
+function doneWeeks(live){
+  const {route, core, list, idx, armyDone: n = 0} = live;
   const p0 = idx - n, past = [];
   if (p0 >= core.length) past.push(...route.weeks);
   else if (p0 > 0){ const wi = core[p0 - 1].wi, [b, tw, o] = route.weeks[wi]; past.push(...route.weeks.slice(0, wi), [b, tw, {...(o || {}), take: core.slice(0, p0).filter(s => s.wi === wi).length}]); }
   let prev = null;
   list.slice(Math.min(p0, core.length), idx).forEach((s, i) => { if (i + Math.min(p0, core.length) < p0 || s.block === "army"){
     if (prev && prev[0] === s.block && prev[1] === s.tw) prev[2].take++; else past.push(prev = [s.block, s.tw, {take: 1}]); } });
+  return past;
+}
+function moveInArmy(P, live, target, today){
+  if (P.pause) return {...P, target, route: {...live.route}};                  // sorted out on the day you're back
+  const {route, armyAt: c} = live, e = ((days(parseYmd(route.sync.from), today) % 7) + 7) % 7, from = plusDays(today, -e);
+  const room = Math.floor(days(from, parseYmd(target)) / 7);
+  if (room <= 9 - c && !live.army8 || target <= P.target) return {...P, target, route: {...route}};
+  const past = doneWeeks(live);
   return {...P, target, route: {weeks: past, sync: {i: past.length, from: ymd(from), wk: live.calWeek}, at: new Date().toISOString(), army: room > 8 ? 1 : Math.max(1, Math.min(9 - room, c))}};
+}
+/* Back from a pause. After 2 weeks or more off, restart at the hardest block whose first long run or ruck is within
+   reach of the longest you've done lately (the first workouts back are cut by a quarter), never ahead of where you were. */
+const REACH = {
+  cap: [[9, 7.5], [5, 5.5], [1, 0]], vel: [[13, 11.25], [9, 9], [5, 6.75], [1, 4.5]],   // [first week of the block, longest run needed]
+  out: [[13, 12, 35], [9, 9, 30], [5, 6, 25], [1, 0, 0]]                               // [first week, longest ruck, its weight]
+};
+function comeBack(P, live, lately, today = todayD()){
+  const {route, core, idx, inCore} = live, {pause, ...Q} = P, off = days(parseYmd(pause.from), today) / 7, sync = parseYmd(route.sync.from), from = restart(sync, today);
+  const wk = live.calWeek, at = new Date().toISOString(), cur = live.list[idx], go = (weeks, i, more) => ({...Q, route: {weeks, sync: {i, from: ymd(from), wk, ...(more || {})}, at}});
+  const run = +lately.run || 0, ruck = +lately.mi || 0, lb = +lately.lb || 0, can = (b, x) => b === "out" ? ruck >= x[1] && lb >= x[2] : run >= x[1];
+  const room = P.target ? Math.floor(days(from, parseYmd(P.target)) / 7) : 99;
+  if (off < 0 || !cur || cur.block === "taper") return [{key: "same", title: "Pick up where you left off", np: {...Q, route: {...route}}}];
+  if (live.army){
+    const c = live.armyAt, fit = off < 2 ? c : [8, 7, 6, 5, 4, 3, 2, 1].find(w => w <= c && ruck >= ARMY[w].long[0] * .75 && lb >= ARMY[w].long[1] - 10) || 1;
+    const mk = a => { const w = doneWeeks(live), np = go(w, w.length); np.route.army = room > 8 ? 1 : Math.max(1, Math.min(9 - room, a)); return np; }, np = mk(fit), n = np.route.army;
+    return [{key: n < c ? "back" : "same", title: n < c ? `Restart from week ${n} of the Army's 8` : "Pick up where you left off", np}];
+  }
+  const wi = inCore ? core[idx].wi : route.weeks.length, held = !inCore && cur.block === "hold" ? cur.tw - 1 : 0;
+  const same = {key: "same", title: "Pick up where you left off", np: go(route.weeks, wi)}; same.np.route.sync.wk = wk - held;
+  const [b, tw] = inCore ? route.weeks[wi] : ["hold", 1];
+  if (off < 2 || b === "rest") return [same];
+  const k = inCore ? idx - core.findIndex(x => x.wi === wi) : 0, late = b === "hold" || b === "out" && tw === 18;
+  const past = !inCore ? doneWeeks(live) : [...route.weeks.slice(0, wi), ...(k ? [[route.weeks[wi][0], tw, {...(route.weeks[wi][2] || {}), take: k}]] : [])];
+  let redo = [], name = "";
+  if (late){                                                                  // ruck phase finished: rebuild the rucks only if they've slipped
+    const x = REACH.out.slice(1).find(x => can("out", x)); if (x[0] < 9){ redo = span("out", x[0], 8); name = `Rebuild your rucks for ${wksT(redo.length)} first`; }
+  } else {
+    const start = tw >= 16 ? 13 : tw - (tw - 1) % 4, x = REACH[b].find(x => x[0] <= start && can(b, x));
+    if (x) redo = x[0] < tw ? span(b, x[0], tw - 1) : [];
+    else redo = [...span("cap", 1, 4), ...span("vel", 1, tw - 1)];          // under about 5 miles: 4 weeks of easy running first
+    name = `Go back ${wksT(redo.length)} and build up again`;
+  }
+  if (!redo.length) return [same];
+  return [{key: "back", title: name, np: go([...past, ...redo, ...route.weeks.slice(wi)], past.length)}, same];
 }
 /* Switching an older plan to the Army ending. Your place and everything before it stay the same. */
 function armyOffer(P, live, sessions, tests, today = todayD()){
@@ -1249,7 +1304,7 @@ function AdjustSheet({P, live, sessions, tests, onApply, onClose}){
   useEffect(() => { const esc = e => e.key === "Escape" && onClose(); document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc); }, []);
   const latest = [...tests].sort((x, y) => (y.date || "").localeCompare(x.date || ""))[0];
   const retest = latest && latest.passed === false && !latest.repeat && !latest.handled ? retestOption(live, latest.type) : null;
-  const options = [retest, ...redoOptions(live, sessions)].filter(Boolean), offer = armyOffer(P, live, sessions, tests, today);
+  const paused = onPause(P, today), options = paused ? [] : [retest, ...redoOptions(live, sessions)].filter(Boolean), offer = armyOffer(P, live, sessions, tests, today);
   const say = L => L.short ? `Leaves you ${wksT(L.short)} short of finishing the plan.` : `Fits. ${L.spare ? `${wksT(L.spare)} to spare.` : "No weeks to spare."}`;
   const opt = o => {
     const np = withRoute(P, o.route, live, today), L = livePlan(np, sessions, tests, today);
@@ -1282,12 +1337,51 @@ function AdjustSheet({P, live, sessions, tests, onApply, onClose}){
         preview && h("p", {className: preview.short ? "bad" : "ok"}, `${nice(d)}: ${say(preview)}`),
         !okDate && h("p", {className: "bad"}, "Pick a date after today."),
         h("button", {className: "primary go", disabled: !preview, onClick: () => onApply(moveDate(P, live, date, today), `SFAS moved to ${nice(d)}. ${say(preview)}`)}, "Save new date")),
+      h(PauseForm, {P, live, sessions, tests, onApply}),
       h("section", null, h("h3", null, "Update your numbers"),
         h("p", {className: "sub"}, "Retest near the end of a light week. This changes your weights, reps and paces, not your place in the plan."),
         h("div", {className: "fields"}, h(Num, {id: "n-runMin", label: "2-mile, minutes", value: n.runMin, onChange: setK("runMin")}), h(Num, {id: "n-runSec", label: "Seconds", value: n.runSec, onChange: setK("runSec"), max: 59}),
           [["squat", "Squat max", "lb"], ["bench", "Bench max", "lb"], ["dead", "Deadlift max", "lb"], ["pushups", "Push-ups", "reps"], ["pullups", "Pull-ups", "reps"], ["runMiWk", "Running a week", "mi"], ["ruckMi", "Longest ruck", "mi"], ["ruckLb", "Ruck weight", "lb"]].map(([k, l, u]) => h(Num, {key: k, id: "n-" + k, label: l, unit: u, value: n[k], onChange: setK(k)}))),
         err && h("p", {className: "bad", role: "alert"}, err),
         h("div", {className: "row"}, h("button", {className: "primary go", onClick: saveN}, "Save numbers"), h("button", {className: "secondary", onClick: heavy}, "Weights too heavy: drop 10%")))));
+}
+/* The cost of a change, and the buttons for it: move the date by what's missing, or keep it. */
+function Cost({P, np, sessions, tests, verb, done, onApply}){
+  const L = livePlan(np, sessions, tests), later = L.short && P.target ? ymd(plusDays(parseYmd(P.target), 7 * L.short)) : null, moved = later && moveDateOnly(np, later);
+  return h(React.Fragment, null,
+    P.target && h("p", {className: later ? "bad" : "ok"}, later ? `That leaves you ${wksT(L.short)} short before ${nice(parseYmd(P.target))}.${L.cut ? ` Keeping your date skips the last ${wksT(L.cut)} of ruck training.` : ""}` : `Your SFAS date stays. You'd have ${wksT(L.spare)} to spare.`),
+    h("div", {className: "row"},
+      later && h("button", {className: "primary go", onClick: () => onApply(moved, `${done} SFAS moved to ${nice(parseYmd(later))}.`)}, `${verb}, move SFAS to ${short(later)}`),
+      h("button", {className: later ? "secondary" : "primary go", onClick: () => onApply(np, `${done} SFAS date unchanged.`)}, later ? `${verb}, keep my date` : verb)));
+}
+function PauseForm({P, live, sessions, tests, onApply}){
+  const today = todayD(), on = onPause(P, today), [from, setFrom] = useState(P.pause ? P.pause.from : ""), [to, setTo] = useState(P.pause ? P.pause.to : "");
+  const a = parseYmd(from), b = parseYmd(to), late = P.target && b && b >= parseYmd(P.target);
+  const bad = !a || !b ? "" : !on && a < today ? "The first day can't be in the past." : b <= a || on && b < today ? "Your return has to come after that." : late ? "That's after your SFAS date. Move your date first." : "";
+  const same = P.pause && P.pause.from === from && P.pause.to === to;
+  return h("section", null, h("h3", null, P.pause ? "Your pause" : "Pause for basic training"),
+    h("p", {className: "sub"}, on ? "Your return date can change. The plan waits until you press \"I'm back\"." : "Or any time you can't follow the plan. Your place is saved, and the weeks away are taken out of the plan."),
+    h("div", {className: "fl"}, h("label", {htmlFor: "p-from"}, "First day away"), h("input", {type: "date", id: "p-from", disabled: on, min: ymd(today), value: from, onChange: e => setFrom(e.target.value)})),
+    h("div", {className: "fl"}, h("label", {htmlFor: "p-to"}, "Back to training (best guess)"), h("input", {type: "date", id: "p-to", min: from || ymd(today), value: to, onChange: e => setTo(e.target.value)})),
+    bad && h("p", {className: "bad", role: "alert"}, bad),
+    a && b && !bad && !same && h(Cost, {P, np: {...P, route: live.route, pause: {from, to}}, sessions, tests, onApply, verb: P.pause ? "Save" : "Set pause", done: `Pause set: ${nice(a)} to ${nice(b)}.`}),
+    P.pause && !on && h("button", {className: "secondary", onClick: () => { const {pause, ...np} = P; onApply(np, "Pause removed."); }}, "Remove pause"));
+}
+/* Takes the workout's place while the plan is paused. */
+function PauseCard({P, live, sessions, tests, onApply, onExport}){
+  const today = todayD(), off = days(parseYmd(P.pause.from), today) / 7, [back, setBack] = useState(false), [n, setN] = useState({run: "", mi: "", lb: ""}), ask = off >= 2;
+  const ready = !ask || ["run", "mi", "lb"].every(k => n[k] !== "" && +n[k] >= 0), set = k => v => setN(x => ({...x, [k]: v}));
+  const opts = back && ready ? comeBack(P, live, n, today) : [];
+  return h("section", {className: "card adjust pause"}, h("h2", null, back ? "Welcome back" : "Paused"),
+    !back && h(React.Fragment, null,
+      h("p", null, `Your place in the plan is saved. Expected back ${nice(parseYmd(P.pause.to))}.`),
+      h("p", {className: "sub"}, "Follow the training you're given there. Save a backup before you go, and keep it somewhere other than this phone."),
+      h("div", {className: "row"}, h("button", {className: "primary go", onClick: () => setBack(true)}, "I'm back"), h("button", {className: "secondary", onClick: onExport}, "Save a backup"))),
+    back && ask && h(React.Fragment, null, h("p", null, "What's the longest you've done in the last 3 weeks? Use 0 if none."),
+      h("div", {className: "fields three"}, h(Num, {id: "b-run", label: "Run", unit: "mi", value: n.run, onChange: set("run")}), h(Num, {id: "b-mi", label: "Ruck", unit: "mi", value: n.mi, onChange: set("mi")}), h(Num, {id: "b-lb", label: "Pack weight", unit: "lb", value: n.lb, onChange: set("lb")}))),
+    opts.map((o, i) => h("div", {className: "opt", key: o.key}, h("b", null, o.title), h("p", null, o.key === "back" ? "Recommended. This fits what you've done lately, so your legs can catch up without getting hurt." : opts.length > 1 ? "Only if you kept up long runs and rucks while you were away." : "You're ready for this."),
+      h(Cost, {P, np: o.np, sessions, tests, onApply, verb: i ? "Do this anyway" : "Start again", done: "Welcome back. Update your numbers under Adjust plan if they've changed."}))),
+    back && h("button", {className: "link", onClick: () => setBack(false)}, "Not back yet"));
 }
 /* Shown when the Army's weeks don't fit an older plan as it stands. Nothing changes until a button is pressed. */
 function ArmyCard({P, offer, onApply}){
@@ -1303,7 +1397,7 @@ function ArmyCard({P, offer, onApply}){
 }
 const moveDateOnly = (P, target) => ({...P, target});
 
-function Progress({live, sess, onAdjust}){
+function Progress({P, live, sess, onAdjust}){
   const {a} = live;
   const {list, idx, weeks, short: lack, calWeek} = live;
   const total = list.length, pct = Math.min(100, idx / total * 100);
@@ -1313,6 +1407,7 @@ function Progress({live, sess, onAdjust}){
   const cur = sess || list[list.length - 1], B = BLOCKS[cur.block];
   const core = cur.block !== "hold" && cur.block !== "taper" && cur.block !== "army", diff = calWeek - cur.wk;
   const wks = n => `${n} week${n === 1 ? "" : "s"}`;
+  const pz = P => P.pause && (onPause(P) ? `Paused. Expected back ${nice(parseYmd(P.pause.to))}.` : `Pause set: ${nice(parseYmd(P.pause.from))} to ${nice(parseYmd(P.pause.to))}. Those weeks are already taken out.`);
   const cal = lack > 0 ? null
     : cur.block === "army" ? (diff > 0 ? `You're ${wks(diff)} behind the calendar. Don't double up: the last week before SFAS is always the lighter one.` : "In the Army's final stretch, and on time for SFAS.")
     : !core ? "Hard phases done, and on time for SFAS."
@@ -1325,7 +1420,8 @@ function Progress({live, sess, onAdjust}){
     h("div", {className: "bar", role: "progressbar", "aria-valuenow": Math.round(pct), "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": "Progress to SFAS"},
       h("i", {style: {width: pct + "%"}}), h("em", {style: {left: tpos + "%"}, title: "Today"})),
     h("div", {className: "ends"}, h("span", null, `Start ${short(ymd(a.start))}`), h("span", null, `${Math.round(pct)}% done`), h("span", null, `SFAS ${short(ymd(end))}`)),
-    cal && h("p", {className: "cal"}, cal),
+    P.pause && h("p", {className: "cal"}, pz(P)),
+    cal && !onPause(P) && h("p", {className: "cal"}, cal),
     lack > 0 && live.cut > 0 && h("p", {className: "sleepnote fair", role: "status"}, `The Army's weeks start ${live.fit} weeks before SFAS, so your plan skips the last ${wks(live.cut)} of ruck training. To do it all, move your date ${wks(lack)} later.`),
     lack > 0 && !live.cut && h("p", {className: "sleepnote poor", role: "status"}, `Not on track: you need ${wks(lack)} more than you have before SFAS. Don't double up to catch up. Protect the long run or ruck every week, or move your date.`),
     h("button", {className: "secondary adj", onClick: onAdjust}, "Adjust plan"));
@@ -1588,7 +1684,7 @@ function App(){
   const lastTest = st.tests.filter(isBench).sort((x, y) => (y.date || "").localeCompare(x.date || ""))[0], missedTest = lastTest && lastTest.passed === false && !lastTest.handled && retestOption(live, lastTest.type);
   const rough = roughPatch(live, st.sessions), nudge = rough && rough.key !== st.nudge ? rough : !injury && newBlock(live, P) && !missedTest ? {up: true} : null;
 
-  const offer = !P.ending ? armyOffer(P, live, st.sessions, st.tests) : null;
+  const paused = onPause(P), offer = !P.ending && !paused ? armyOffer(P, live, st.sessions, st.tests) : null;
 
   /* Say what happened, what's next, and offer to take it back. */
   const nextUp = i => i < list.length ? `Next up: week ${list[i].wk}, day ${list[i].d}.` : "That was the last one.";
@@ -1673,7 +1769,7 @@ function App(){
     !pending && st.banner && h("div", {className: "banner" + (st.banner.kind === "warn" ? " warn" : st.banner.kind === "bad" ? " bad" : ""), role: "status"},
       h("p", null, st.banner.text), h("div", {className: "acts"}, (st.banner.undo || st.banner.prof) && h("button", {className: "mini", onClick: () => undo(st.banner.undo, st.banner.prof)}, "Undo"), h("button", {className: "x", "aria-label": "Dismiss", onClick: () => setBanner(null)}, "×"))),
     tab === "workout" && offer && h("section", {className: "card nudge", role: "status"}, h("b", null, "Add the Army's last 8 weeks?"), h(ArmyCard, {P, offer, onApply: apply})),
-    tab === "workout" && nudge && !offer && h("section", {className: "card nudge", role: "status"},
+    tab === "workout" && nudge && !offer && !paused && h("section", {className: "card nudge", role: "status"},
       nudge.up ? h(React.Fragment, null, h("b", null, "New block: raise your numbers?"), h("p", null, `If the last block felt solid, add a little: ${bumps}. If any lift still feels heavy, keep them. That's by the book too.`),
           h("div", {className: "row"}, h("button", {className: "primary go", onClick: () => apply({...setNumbers(P, live, bumped), asked: live.idx}, "Numbers raised. Today's workout already uses them.")}, "Raise them"),
             h("button", {className: "secondary", onClick: () => apply({...P, asked: live.idx}, "Same numbers for this block.")}, "Keep the same")))
@@ -1681,9 +1777,10 @@ function App(){
           h("div", {className: "row"}, h("button", {className: "primary go", onClick: () => setAdjust(true)}, "Adjust plan"),
             h("button", {className: "secondary", onClick: () => { setSt(x => ({...x, nudge: nudge.key})); Data.put("meta", {id: "nudge", key: nudge.key}).catch(() => {}); }}, "Keep going")))),
     /* Stays loaded while hidden, so ticked sets survive a look at another page. */
-    h("div", {hidden: tab !== "workout"}, h(Workout, {sess, P, injury, sleep: st.sleep && st.sleep.date === ymd(new Date()) ? st.sleep : null, garmin: !!st.garmin, sleepStatus, onComplete: complete, onSkip: skip, onHistory: setHist,
+    paused && tab === "workout" && h(PauseCard, {P, live, sessions: st.sessions, tests: st.tests.filter(isBench), onApply: apply, onExport: doExport}),
+    !paused && h("div", {hidden: tab !== "workout"}, h(Workout, {sess, P, injury, sleep: st.sleep && st.sleep.date === ymd(new Date()) ? st.sleep : null, garmin: !!st.garmin, sleepStatus, onComplete: complete, onSkip: skip, onHistory: setHist,
       onSleep: v => { const today = ymd(new Date()); saveSleep({id: today, date: today, score: v, qualifier: null, sleepSeconds: null, source: "typed"}); }})),
-    tab === "progress" && h(Progress, {live, sess, onAdjust: () => setAdjust(true)}),
+    tab === "progress" && h(Progress, {P, live, sess, onAdjust: () => setAdjust(true)}),
     tab === "tests" && h(Tests, {live, tests: st.tests, sess, missed: !!missedTest, onAdjust: () => setAdjust(true)}),
     tab === "tests" && h(Checks, {tests: st.tests, onAdd: () => setAdding(true)}),
     tab === "mental" && h(Mental, {P, onSave: saveMind}),
